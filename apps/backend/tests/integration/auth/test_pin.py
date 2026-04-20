@@ -53,7 +53,7 @@ async def test_pin_verify_success_issues_session_cookie(
 
     assert verify_response.status_code == status.HTTP_200_OK
     assert verify_response.json() == {
-        'role': 'super_admin',
+        'role': 'platform_admin',
         'tenantId': university.id,
         'redirectPath': '/dashboard/super-admin',
     }
@@ -146,7 +146,7 @@ async def test_pin_verify_success_after_prior_failures_resets_state(
 
     assert success_response.status_code == status.HTTP_200_OK
     assert success_response.json() == {
-        'role': 'super_admin',
+        'role': 'platform_admin',
         'tenantId': university.id,
         'redirectPath': '/dashboard/super-admin',
     }

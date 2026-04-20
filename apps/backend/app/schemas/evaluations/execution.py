@@ -227,8 +227,15 @@ class EvaluationHistoryListItem(BaseModel):
     model_config = ConfigDict(use_enum_values=True)
 
 
+class EvaluationHistoryFilterOptions(BaseModel):
+    school_year_labels: list[str] = Field(default_factory=list)
+    semesters: list[str] = Field(default_factory=list)
+    assessment_periods: list[Literal['midterm', 'final']] = Field(default_factory=list)
+
+
 class EvaluationHistoryListResult(BaseModel):
     pagination: EvaluationPagination
+    filters: EvaluationHistoryFilterOptions
     items: list[EvaluationHistoryListItem]
 
 

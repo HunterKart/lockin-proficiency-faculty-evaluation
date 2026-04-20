@@ -440,7 +440,10 @@ class AssignmentLifecycleService(BaseEvaluationService):
         timestamp = lifecycle_reference_time(effective_at)
         result = await self.session.execute(
             select(EvaluationPeriodTemplate.template_id)
-            .join(EvaluationPeriod, EvaluationPeriodTemplate.period_id == EvaluationPeriod.id)
+            .join(
+                EvaluationPeriod,
+                EvaluationPeriodTemplate.period_id == EvaluationPeriod.id,
+            )
             .where(
                 EvaluationPeriod.university_id == university_id,
                 EvaluationPeriodTemplate.template_id.in_(unique_ids),

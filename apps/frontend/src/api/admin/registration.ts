@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import type { NotificationItem, NotificationListResponse } from '@/api/notifications'
 
 export type RegistrationStatus =
   | 'pending_review'
@@ -6,7 +7,7 @@ export type RegistrationStatus =
   | 'approved'
   | 'rejected'
   | 'archived'
-export type RegistrationQueryStatus = RegistrationStatus | 'all'
+export type RegistrationQueryStatus = RegistrationStatus | 'all' | 'in_review'
 export type RegistrationClaimStatus = 'unclaimed' | 'active' | 'expired'
 
 export interface RegistrationClaimSummary {
@@ -215,18 +216,8 @@ export async function bulkArchiveRegistrationRequests(
   return response.data
 }
 
-export interface SuperAdminNotification {
-  id: number
-  actionType: string
-  content: string
-  status: 'unread' | 'read' | 'archived'
-  createdAt: string | null
-}
-
-export interface NotificationsResponse {
-  unreadCount: number
-  items: SuperAdminNotification[]
-}
+export type SuperAdminNotification = NotificationItem
+export type NotificationsResponse = NotificationListResponse
 
 export async function fetchSuperAdminNotifications(limit = 20): Promise<NotificationsResponse> {
   const response = await apiClient.get<NotificationsResponse>('/api/v1/super-admin/notifications', {
@@ -237,4 +228,8 @@ export async function fetchSuperAdminNotifications(limit = 20): Promise<Notifica
 
 export async function acknowledgeNotification(id: number): Promise<void> {
   await apiClient.post(`/api/v1/super-admin/notifications/${id}/acknowledge`)
+}
+
+export async function acknowledgeAllSuperAdminNotifications(): Promise<void> {
+  await apiClient.post('/api/v1/super-admin/notifications/acknowledge-all')
 }

@@ -334,7 +334,11 @@ async def seed_assignment_lifecycle_roster(
         faculty_without_department_id=faculty_without_department.id,
         matched_student_id=matched_student.id,
         matched_subject_ids=(first_subject.id, second_subject.id),
-        matched_subject_offering_ids=(offerings[0].id, offerings[1].id, offerings[2].id),
+        matched_subject_offering_ids=(
+            offerings[0].id,
+            offerings[1].id,
+            offerings[2].id,
+        ),
     )
 
 
@@ -639,7 +643,14 @@ async def test_assignment_detail_replace_archive_and_restore_flow(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ('semester', 'term_semester', 'invalid_year_attr', 'expected_year_attr', 'month', 'day'),
+    (
+        'semester',
+        'term_semester',
+        'invalid_year_attr',
+        'expected_year_attr',
+        'month',
+        'day',
+    ),
     [
         ('1st Semester', TermSemester.FIRST, 'year_end', 'year_start', 1, 10),
         ('2nd Semester', TermSemester.SECOND, 'year_start', 'year_end', 12, 10),
@@ -829,7 +840,10 @@ async def test_assignment_replace_detects_stale_writes_and_restore_blocks_downst
     assert restore_response.status_code == status.HTTP_409_CONFLICT
     restore_body = restore_response.json()
     assert restore_body['error']['code'] == 'ASSIGNMENT_RESTORE_BLOCKED'
-    assert restore_body['error']['meta'] == {'has_tasks': True, 'has_submissions': False}
+    assert restore_body['error']['meta'] == {
+        'has_tasks': True,
+        'has_submissions': False,
+    }
     assert restore_body['requestId']
 
 
@@ -1335,7 +1349,10 @@ async def test_assignment_restore_stays_blocked_after_activation_created_tasks_e
     assert restore_response.status_code == status.HTTP_409_CONFLICT
     restore_body = restore_response.json()
     assert restore_body['error']['code'] == 'ASSIGNMENT_RESTORE_BLOCKED'
-    assert restore_body['error']['meta'] == {'has_tasks': True, 'has_submissions': False}
+    assert restore_body['error']['meta'] == {
+        'has_tasks': True,
+        'has_submissions': False,
+    }
 
 
 @pytest.mark.asyncio

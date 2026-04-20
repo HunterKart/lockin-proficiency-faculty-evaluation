@@ -3,10 +3,17 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Eye, RotateCcw, Search } from 'lucide-react'
 
 import { fetchCurrentUserProfile } from '@/api/auth'
-import type { FacultyRecordItem, AnalysisResultUiEvaluatorSource } from '@/api/evaluations/analysis'
+import {
+  getFacultyAnalysisOpenEndedResponses,
+  type AnalysisResultPeriodRecordMetadata,
+  type AnalysisResultUiEvaluatorSource,
+  type FacultyRecordItem,
+} from '@/api/evaluations/analysis'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
@@ -28,11 +35,6 @@ import {
   toAnalysisApiEvaluatorSource,
 } from '@/features/evaluations/shared/analysis-contract'
 import {
-  buildDashboardAcademicYearOptions,
-  buildDashboardAssessmentOptions,
-  buildDashboardSemesterOptions,
-} from '@/features/evaluations/shared/analysis-dashboard-periods'
-import {
   ResultsComparisonCard,
   ResultsCriteriaBreakdownCard,
   ResultsFeedbackBucketsCard,
@@ -47,7 +49,14 @@ import {
   ResultsWarningBanner,
 } from '@/features/evaluations/shared/evaluation-results-components'
 import {
-  buildResultsSearchText,
+  redirectToReportCenter,
+  toReportCenterAcademicYear,
+  toReportCenterEvaluationSource,
+  toReportCenterPeriod,
+  toReportCenterSemester,
+  toReportCenterSubject,
+} from '@/features/evaluations/shared/report-center-prefill'
+import {
   createDefaultResultsFeedbackPages,
   formatNormalizedResultsScore,
   formatResultsOverviewTerm,
@@ -115,10 +124,37 @@ function createDefaultReportState(
   }
 }
 
+function toSelectedResultQuery(period: AnalysisResultPeriodRecordMetadata | null): {
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
+} | null {
+  if (period == null) {
+    return null
+  }
+
+  const assessmentPeriod =
+    period.assessment_period === 'midterm' || period.assessment_period === 'final'
+      ? period.assessment_period
+      : undefined
+
+  return {
+    timeframeId: period.timeframe_id ?? undefined,
+    sourceKind: period.source_kind ?? undefined,
+    schoolYearLabel: period.school_year_label ?? undefined,
+    semester: period.semester ?? undefined,
+    assessmentPeriod,
+  }
+}
+
 export default function FacultyEvaluationInsightsPage(): JSX.Element {
   const [viewMode, setViewMode] = useState<ViewMode>('list')
   const [reportLegendExpanded, setReportLegendExpanded] = useState(true)
-  const [selectedPeriodId, setSelectedPeriodId] = useState<number | null>(null)
+  const [selectedPeriod, setSelectedPeriod] = useState<AnalysisResultPeriodRecordMetadata | null>(
+    null,
+  )
   const [screen1State, setScreen1State] = useState<Screen1State>({
     search: '',
     academicYear: '',
@@ -137,52 +173,43 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     screen1State.semester.length > 0 ||
     screen1State.assessmentPeriod.length > 0
 
-  const recordsQuery = useFacultyAnalysisRecords()
+  const recordsQuery = useFacultyAnalysisRecords({
+    page: screen1State.page,
+    pageSize: screen1State.pageSize,
+    search: deferredSearch || undefined,
+    schoolYearLabel: screen1State.academicYear || undefined,
+    semester: screen1State.semester || undefined,
+    assessmentPeriod:
+      screen1State.assessmentPeriod === 'midterm' || screen1State.assessmentPeriod === 'final'
+        ? screen1State.assessmentPeriod
+        : undefined,
+  })
   const records = recordsQuery.data?.records ?? EMPTY_RECORDS
-  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const selectedResultQuery = useMemo(() => toSelectedResultQuery(selectedPeriod), [selectedPeriod])
+  const academicYearOptions = useMemo(
+    () =>
+      (recordsQuery.data?.filters?.school_year_labels ?? []).map((label) => ({
+        value: label,
+        label,
+      })),
+    [recordsQuery.data?.filters?.school_year_labels],
+  )
   const semesterOptions = useMemo(
-    () => buildDashboardSemesterOptions(records, screen1State.academicYear),
-    [records, screen1State.academicYear],
+    () =>
+      (recordsQuery.data?.filters?.semesters ?? []).map((label) => ({
+        value: label,
+        label,
+      })),
+    [recordsQuery.data?.filters?.semesters],
   )
   const assessmentOptions = useMemo(
     () =>
-      buildDashboardAssessmentOptions(records, screen1State.academicYear, screen1State.semester),
-    [records, screen1State.academicYear, screen1State.semester],
+      (recordsQuery.data?.filters?.assessment_periods ?? []).map((value) => ({
+        value,
+        label: value === 'midterm' ? 'Midterm' : 'Final',
+      })),
+    [recordsQuery.data?.filters?.assessment_periods],
   )
-
-  const filteredRecords = useMemo(() => {
-    return records.filter((record) => {
-      const matchesSearch =
-        deferredSearch.length === 0 ||
-        buildResultsSearchText(record.period).includes(deferredSearch)
-
-      if (!matchesSearch) {
-        return false
-      }
-      if (
-        screen1State.academicYear &&
-        record.period.school_year_label !== screen1State.academicYear
-      ) {
-        return false
-      }
-      if (screen1State.semester && record.period.semester !== screen1State.semester) {
-        return false
-      }
-      if (
-        screen1State.assessmentPeriod &&
-        record.period.assessment_period !== screen1State.assessmentPeriod
-      ) {
-        return false
-      }
-      return true
-    })
-  }, [
-    records,
-    deferredSearch,
-    screen1State.academicYear,
-    screen1State.assessmentPeriod,
-    screen1State.semester,
-  ])
 
   useEffect(() => {
     setScreen1State((current) => ({
@@ -198,31 +225,27 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   ])
 
   const pagination: TablePaginationState = {
-    page: screen1State.page,
-    pageSize: screen1State.pageSize,
-    totalItems: filteredRecords.length,
-    totalPages:
-      filteredRecords.length === 0 ? 0 : Math.ceil(filteredRecords.length / screen1State.pageSize),
+    page: recordsQuery.data?.pagination?.page ?? screen1State.page,
+    pageSize: recordsQuery.data?.pagination?.page_size ?? screen1State.pageSize,
+    totalItems: recordsQuery.data?.pagination?.total_items ?? 0,
+    totalPages: recordsQuery.data?.pagination?.total_pages ?? 0,
   }
-  const paginatedRecords = useMemo(() => {
-    const startIndex = (screen1State.page - 1) * screen1State.pageSize
-    return filteredRecords.slice(startIndex, startIndex + screen1State.pageSize)
-  }, [filteredRecords, screen1State.page, screen1State.pageSize])
+  const paginatedRecords = records
 
   const summaryQuery = useQuery({
-    ...facultyAnalysisOverviewQueryOptions({ periodId: selectedPeriodId ?? 0 }),
-    enabled: viewMode === 'summary' && selectedPeriodId != null,
+    ...facultyAnalysisOverviewQueryOptions(selectedResultQuery ?? {}),
+    enabled: viewMode === 'summary' && selectedResultQuery != null,
   })
   const reportQuery = useQuery({
     ...facultyAnalysisTemplateDetailQueryOptions({
-      periodId: selectedPeriodId ?? 0,
+      ...(selectedResultQuery ?? {}),
       evaluatorSource: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
       subjectId:
         reportState.subjectValue === OVERALL_SUBJECT_VALUE
           ? undefined
           : Number(reportState.subjectValue),
     }),
-    enabled: viewMode === 'report' && selectedPeriodId != null,
+    enabled: viewMode === 'report' && selectedResultQuery != null,
   })
   const profileQuery = useQuery({
     queryKey: ['auth', 'me'],
@@ -268,7 +291,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }, [reportState.subjectValue, subjectOptions, viewMode])
 
   function openRecord(record: FacultyRecordItem): void {
-    setSelectedPeriodId(record.period.period_id ?? null)
+    setSelectedPeriod(record.period)
     setSummaryState(createDefaultSummaryState())
     setReportState(createDefaultReportState())
     setViewMode('summary')
@@ -285,6 +308,45 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   function handleOpenDetailedResults(): void {
     setReportState(createDefaultReportState())
     setViewMode('report')
+  }
+
+  function getSelectedSubjectPrefillValue(): string {
+    if (!reportSubjectVisible || reportState.subjectValue === OVERALL_SUBJECT_VALUE) {
+      return ''
+    }
+
+    const selectedSubject =
+      reportQuery.data?.subject_options.find(
+        (subject) => String(subject.subject_id) === reportState.subjectValue,
+      ) ?? null
+
+    return toReportCenterSubject(
+      selectedSubject?.subject_code ?? selectedSubject?.subject_name ?? '',
+    )
+  }
+
+  function handleGenerateReport(): void {
+    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
+    const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
+    if (!activePeriod || !activeScope) {
+      return
+    }
+
+    redirectToReportCenter({
+      reportType: 'summary',
+      scope: 'self',
+      academicYear: toReportCenterAcademicYear(activePeriod.school_year_label ?? ''),
+      semester: toReportCenterSemester(activePeriod.semester ?? ''),
+      period: toReportCenterPeriod(activePeriod.assessment_period ?? ''),
+      evaluationSource: toReportCenterEvaluationSource(reportState.evaluatorSource),
+      subject: getSelectedSubjectPrefillValue(),
+      departmentId:
+        activeScope.department_id != null ? String(activeScope.department_id) : undefined,
+      departmentName: activeScope.department_name ?? undefined,
+      facultyId: String(activeScope.faculty_id),
+      facultyName: activeScope.faculty_name,
+      origin: 'evaluation_result',
+    })
   }
 
   function resetScreen1Filters(): void {
@@ -424,92 +486,96 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
               </TableHeader>
               <TableBody>
                 {recordsQuery.isPending ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="px-5 py-10">
-                      <AnalysisLoadingState label="Loading faculty evaluation result records." />
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow colSpan={7} pageSize={screen1State.pageSize}>
+                    <AnalysisLoadingState label="Loading faculty evaluation result records." />
+                  </PageTableMessageRow>
                 ) : recordsQuery.isError ? (
-                  <TableRow>
-                    <TableCell colSpan={7} className="px-5 py-10">
-                      <AnalysisSurfaceState
-                        title="We couldn’t load the faculty evaluation results"
-                        description="Try again after confirming the evaluation analysis results API is reachable."
-                        tone="error"
-                      />
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow colSpan={7} pageSize={screen1State.pageSize}>
+                    <AnalysisSurfaceState
+                      title="We couldn’t load the faculty evaluation results"
+                      description="Try again after confirming the evaluation analysis results API is reachable."
+                      tone="error"
+                    />
+                  </PageTableMessageRow>
                 ) : paginatedRecords.length === 0 ? (
-                  <TableRow>
-                    <TableCell
-                      colSpan={7}
-                      className="px-5 py-12 text-center text-sm text-muted-foreground"
-                    >
-                      No evaluation result records matched the current search and filters.
-                    </TableCell>
-                  </TableRow>
+                  <PageTableMessageRow
+                    colSpan={7}
+                    pageSize={screen1State.pageSize}
+                    className="text-center text-sm text-muted-foreground"
+                  >
+                    No evaluation result records matched the current search and filters.
+                  </PageTableMessageRow>
                 ) : (
-                  paginatedRecords.map((record) => (
-                    <TableRow
-                      key={record.period.period_id ?? record.period.run_id}
-                      className="h-[4.9rem]"
-                    >
-                      <TableCell className="px-5 py-4 font-medium text-foreground">
-                        {record.period.school_year_label ?? '—'}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">{record.period.semester ?? '—'}</TableCell>
-                      <TableCell className="px-5 py-4">
-                        {record.period.assessment_period_label ?? '—'}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">
-                        {formatNormalizedResultsScore(record.student_overall_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4">
-                        {formatNormalizedResultsScore(record.department_head_overall_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
-                        {formatNormalizedResultsScore(record.overall_score)}
-                      </TableCell>
-                      <TableCell className="px-5 py-4 text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon"
-                          title="View Evaluation Results"
-                          aria-label={`View details for ${formatResultsPeriodTerm(record.period)}`}
-                          onClick={() => openRecord(record)}
-                          className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
-                        >
-                          <Eye className="size-5" />
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                  ))
+                  <>
+                    {paginatedRecords.map((record) => (
+                      <TableRow
+                        key={record.period.timeframe_id ?? record.period.run_id}
+                        className="h-[4.9rem]"
+                      >
+                        <TableCell className="px-5 py-4 font-medium text-foreground">
+                          {record.period.school_year_label ?? '—'}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">{record.period.semester ?? '—'}</TableCell>
+                        <TableCell className="px-5 py-4">
+                          {record.period.assessment_period_label ?? '—'}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">
+                          {formatNormalizedResultsScore(record.student_overall_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4">
+                          {formatNormalizedResultsScore(record.department_head_overall_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4 text-base font-semibold text-foreground">
+                          {formatNormalizedResultsScore(record.overall_score)}
+                        </TableCell>
+                        <TableCell className="px-5 py-4 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="View Evaluation Results"
+                            aria-label={`View details for ${formatResultsPeriodTerm(record.period)}`}
+                            onClick={() => openRecord(record)}
+                            className="rounded-full text-muted-foreground hover:bg-primary/10 hover:text-primary"
+                          >
+                            <Eye className="size-5" />
+                          </Button>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {PageTableFillerRows({
+                      colSpan: 7,
+                      rowCount: paginatedRecords.length,
+                      pageSize: screen1State.pageSize,
+                    })}
+                  </>
                 )}
               </TableBody>
             </Table>
           </div>
 
-          <div className="border-t border-border px-5 py-4">
-            <TablePagination
-              pagination={pagination}
-              onPageChange={(page) =>
-                setScreen1State((current) => ({
-                  ...current,
-                  page,
-                }))
-              }
-              onPageSizeChange={(pageSize) =>
-                setScreen1State((current) => ({
-                  ...current,
-                  pageSize,
-                }))
-              }
-              disabled={filteredRecords.length === 0}
-              isUpdating={screen1State.search.trim().toLowerCase() !== deferredSearch}
-              updatingLabel="Refreshing results"
-            />
-          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-5 py-4">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={(page) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    page,
+                  }))
+                }
+                onPageSizeChange={(pageSize) =>
+                  setScreen1State((current) => ({
+                    ...current,
+                    pageSize,
+                  }))
+                }
+                disabled={pagination.totalItems === 0}
+                isUpdating={screen1State.search.trim().toLowerCase() !== deferredSearch}
+                updatingLabel="Refreshing results"
+              />
+            </div>
+          ) : null}
         </section>
       </section>
     )
@@ -651,6 +717,14 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     const universityName = profileQuery.data?.university_name?.trim() || 'Loading university...'
     const termLine = response ? formatResultsOverviewTerm(response.period) : 'Loading period...'
     const reportSubjectOptions = reportSubjectVisible ? subjectOptions : []
+    const departmentName =
+      response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined
+    const canGenerateReport =
+      selectedPeriod != null &&
+      !reportQuery.isPending &&
+      !profileQuery.isPending &&
+      reportQuery.error == null &&
+      profileQuery.error == null
 
     return (
       <div className="mx-auto max-w-[1440px] pb-8">
@@ -662,6 +736,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
             onBack={handleBackFromReport}
             identityLabel="Faculty"
             identityValue={response?.scope.faculty_name ?? 'Loading faculty...'}
+            identitySubtext={departmentName}
             action={<ResultsRespondentsMeta count={response?.summary.respondents_count ?? 0} />}
           />
 
@@ -757,6 +832,39 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                     }))
                   }
                   overallQualitativeScore={response.summary.qualitative_score}
+                  openEndedResponsesQueryKeyBase={[
+                    'evaluations',
+                    'analysis',
+                    'results',
+                    'faculty',
+                    'open-ended-responses',
+                    {
+                      ...selectedResultQuery,
+                      evaluatorSource: reportState.evaluatorSource,
+                      subjectId:
+                        reportState.subjectValue !== OVERALL_SUBJECT_VALUE
+                          ? Number(reportState.subjectValue)
+                          : undefined,
+                    },
+                  ]}
+                  loadOpenEndedResponses={({ templateQuestionId, sentiment, page, pageSize }) =>
+                    getFacultyAnalysisOpenEndedResponses({
+                      timeframe_id: selectedPeriod?.timeframe_id ?? undefined,
+                      source_kind: selectedPeriod?.source_kind ?? undefined,
+                      school_year_label: selectedPeriod?.school_year_label ?? undefined,
+                      semester: selectedPeriod?.semester ?? undefined,
+                      assessment_period: selectedPeriod?.assessment_period ?? undefined,
+                      evaluator_source: toAnalysisApiEvaluatorSource(reportState.evaluatorSource),
+                      subject_id:
+                        reportState.subjectValue !== OVERALL_SUBJECT_VALUE
+                          ? Number(reportState.subjectValue)
+                          : undefined,
+                      template_question_id: templateQuestionId,
+                      sentiment,
+                      page,
+                      page_size: pageSize,
+                    })
+                  }
                 />
               </div>
 
@@ -765,6 +873,17 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
               </div>
             </>
           ) : null}
+
+          <div className="mt-8 flex justify-center border-t border-border pt-6">
+            <Button
+              type="button"
+              onClick={handleGenerateReport}
+              disabled={!canGenerateReport}
+              className="h-11 rounded-lg px-6"
+            >
+              Generate Report
+            </Button>
+          </div>
         </section>
       </div>
     )

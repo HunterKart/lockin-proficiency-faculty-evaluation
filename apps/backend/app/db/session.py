@@ -13,14 +13,24 @@ database_url = settings.database_url
 url_info = make_url(database_url)
 
 connect_args: dict[str, str] = {}
+engine_kwargs: dict[str, object] = {
+    'future': True,
+    'echo': False,
+    'connect_args': connect_args,
+}
 if url_info.get_backend_name().startswith('mysql'):
     connect_args['init_command'] = f"SET time_zone = '{MYSQL_TIMEZONE_OFFSET}'"
+    engine_kwargs.update(
+        pool_pre_ping=settings.db_pool_pre_ping,
+        pool_recycle=settings.db_pool_recycle_seconds,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_pool_max_overflow,
+        pool_timeout=settings.db_pool_timeout_seconds,
+    )
 
 engine = create_async_engine(
     database_url,
-    future=True,
-    echo=False,
-    connect_args=connect_args,
+    **engine_kwargs,
 )
 
 async_session_factory = async_sessionmaker(

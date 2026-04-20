@@ -102,7 +102,10 @@ async def test_email_change_initiate_and_confirm_flow(
 
     status_response = await api_client.get('/api/v1/users/me/email/change-status')
     assert status_response.status_code == status.HTTP_200_OK
-    assert status_response.json() == {'pending': True, 'new_email': 'new.student@example.edu'}
+    assert status_response.json() == {
+        'pending': True,
+        'new_email': 'new.student@example.edu',
+    }
 
     confirm_response = await api_client.post(
         '/api/v1/users/me/email/change-confirm',

@@ -94,6 +94,7 @@ const universityAdminMenu: RoleMenu = {
         {
           label: 'University Setup',
           children: [
+            { label: 'Overview', view: 'university_setup_overview' },
             { label: 'Departments & Programs', view: 'university_setup_departments_programs' },
             { label: 'Users', view: 'university_setup_users' },
             { label: 'Subjects', view: 'university_setup_subjects' },
@@ -125,7 +126,7 @@ export const ROLE_MENU_MAP: Record<RoleName, RoleMenu> = {
   faculty: facultyMenu,
   department_head: departmentHeadMenu,
   university_admin: universityAdminMenu,
-  super_admin: superAdminMenu,
+  platform_admin: superAdminMenu,
 }
 
 export function getMenuForRole(role: RoleName): RoleMenu {
@@ -140,22 +141,19 @@ export function allowedViewsForRole(role: RoleName): string[] {
       if ('view' in item) views.push(item.view)
       if ('children' in item) {
         views.push(...item.children.map((c) => c.view))
-        if (item.label === 'University Setup') {
-          views.push('university_setup')
-        }
       }
     }
   }
   // Always allow profile from account footer
   views.push('profile')
-  // Allow in-shell Contact for all except super admin
-  if (role !== 'super_admin') {
+  // Allow in-shell Contact for all except platform admin
+  if (role !== 'platform_admin') {
     views.push('contact')
   }
   return Array.from(new Set(views))
 }
 
 export function getFooterItemsForRole(role: RoleName): Array<'contact' | 'logout'> {
-  if (role === 'super_admin') return ['logout']
+  if (role === 'platform_admin') return ['logout']
   return ['contact', 'logout']
 }

@@ -960,7 +960,12 @@ async def create_period(
         )
 
     try:
-        term, modality, window, pinned_template_setup = await _validate_assignment_payload(
+        (
+            term,
+            modality,
+            window,
+            pinned_template_setup,
+        ) = await _validate_assignment_payload(
             service=service,
             university_id=user.university_id,
             payload=payload,
@@ -1140,7 +1145,12 @@ async def update_period(
             period,
             action_lock_minutes=service.settings.evaluation_assignment_action_lock_minutes,
         )
-        term, modality, window, pinned_template_setup = await _validate_assignment_payload(
+        (
+            term,
+            modality,
+            window,
+            pinned_template_setup,
+        ) = await _validate_assignment_payload(
             service=service,
             university_id=user.university_id,
             payload=payload,

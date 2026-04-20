@@ -26,6 +26,7 @@ export const evaluationPendingListQueryOptions = (params: {
   role: EvaluationExecutionRole
   page?: number
   page_size?: number
+  q?: string
 }) =>
   queryOptions({
     queryKey: [...EXECUTION_QUERY_KEY, 'pending', params] as const,
@@ -49,6 +50,10 @@ export const evaluationHistoryListQueryOptions = (params: {
   role: EvaluationExecutionRole
   page?: number
   page_size?: number
+  q?: string
+  school_year_label?: string
+  semester?: string
+  assessment_period?: 'midterm' | 'final'
 }) =>
   queryOptions({
     queryKey: [...EXECUTION_QUERY_KEY, 'history', params] as const,
@@ -66,6 +71,7 @@ export function useEvaluationPendingList(params: {
   role: EvaluationExecutionRole
   page?: number
   page_size?: number
+  q?: string
 }) {
   return useQuery(evaluationPendingListQueryOptions(params))
 }
@@ -85,6 +91,10 @@ export function useEvaluationHistoryList(params: {
   role: EvaluationExecutionRole
   page?: number
   page_size?: number
+  q?: string
+  school_year_label?: string
+  semester?: string
+  assessment_period?: 'midterm' | 'final'
 }) {
   return useQuery(evaluationHistoryListQueryOptions(params))
 }

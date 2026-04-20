@@ -183,7 +183,11 @@ class AuthThrottlingService:
         account_locked = False
 
         if user_identifier:
-            retry_after_seconds, lock_until, user_state = await self._update_username_window(
+            (
+                retry_after_seconds,
+                lock_until,
+                user_state,
+            ) = await self._update_username_window(
                 user_identifier,
                 current_time,
                 retry_after_seconds,

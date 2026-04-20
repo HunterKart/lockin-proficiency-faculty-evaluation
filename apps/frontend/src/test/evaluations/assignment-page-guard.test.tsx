@@ -232,7 +232,7 @@ describe('AssignmentPage navigation guard', { timeout: 60000 }, () => {
   })
 
   it.each([
-    ['super_admin', '/super-admin/dashboard?view=evaluation_assignment', /^dashboard$/i],
+    ['platform_admin', '/super-admin/dashboard?view=evaluation_assignment', /^dashboard$/i],
     [
       'department_head',
       '/department-head/dashboard?view=evaluation_assignment',

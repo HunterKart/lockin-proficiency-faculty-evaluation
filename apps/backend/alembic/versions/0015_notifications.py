@@ -5,6 +5,7 @@ Revises: 0014_registration_foundation
 Create Date: 2025-11-03 00:00:00.000000
 
 """
+
 from __future__ import annotations
 
 import sqlalchemy as sa
@@ -34,7 +35,12 @@ def upgrade() -> None:
     op.create_table(
         "notifications",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
-        sa.Column("university_id", sa.Integer(), sa.ForeignKey("universities.id", ondelete="CASCADE"), nullable=True),
+        sa.Column(
+            "university_id",
+            sa.Integer(),
+            sa.ForeignKey("universities.id", ondelete="CASCADE"),
+            nullable=True,
+        ),
         sa.Column("recipient_id", sa.Integer(), nullable=False),
         sa.Column("recipient_type", sa.String(length=50), nullable=False),
         sa.Column("actor_id", sa.Integer(), nullable=True),
@@ -54,7 +60,12 @@ def upgrade() -> None:
             server_default=sa.text("'unread'"),
         ),
         sa.Column("read_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            nullable=False,
+            server_default=sa.func.now(),
+        ),
         sa.Column(
             "updated_at",
             sa.DateTime(timezone=True),
@@ -64,8 +75,8 @@ def upgrade() -> None:
     )
 
     # Indexes
-    op.create_index("ix_notifications_recipient_id", "notifications", ["recipient_id"]) 
-    op.create_index("ix_notifications_created_at", "notifications", ["created_at"]) 
+    op.create_index("ix_notifications_recipient_id", "notifications", ["recipient_id"])
+    op.create_index("ix_notifications_created_at", "notifications", ["created_at"])
 
 
 def downgrade() -> None:

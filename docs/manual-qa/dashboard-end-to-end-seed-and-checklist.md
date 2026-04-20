@@ -97,12 +97,7 @@ The script prints:
     - pending-after-end count for intentionally unsubmitted tasks
     - incomplete-results warning state
     - persisted response sentiment counts for `positive`, `neutral`, and `negative`
-    - persisted fallback counts for:
-        - response rows analyzed by Gemini
-        - response rows that persisted as `primary_fallback`
-        - keyphrases analyzed by Gemini
-        - keyphrases that persisted as `primary_fallback`
-        - total fallback-related count
+    - persisted fallback counts (kept for backward-compatible admin visibility; current runs should normally keep these at `0`)
 - the university-admin credentials
 - all department-head credentials
 - all faculty credentials
@@ -152,8 +147,8 @@ Use the printed faculty, department-head, and university-admin accounts to inspe
     - confirm obvious generic terms such as `faculty`, `department`, `teacher`, or `student` do not dominate the dashboard keyword cloud
 - Sentiment follow-up:
     - if the realistic dataset unexpectedly collapses back to only positive and neutral response labels, record the printed `run_id` and `fallback_counts` values for that period and inspect the persisted `evaluation_analysis_responses` rows before concluding the pipeline is broken
-    - the current smoke and realistic verification paths should surface negative response rows directly from the primary model without requiring Gemini fallback at the response-row level
-    - Gemini quota or transient failures are non-fatal as long as the run completes and the printed `fallback_counts` shift into `response_primary_fallback` or `keyphrase_primary_fallback`
+    - the current smoke and realistic verification paths should surface negative response rows directly from the primary model without requiring any Gemini sentiment fallback
+    - for new runs after the primary-only sentiment change, `fallback_counts` should normally remain `0`
 
 ## Rerun Behavior
 

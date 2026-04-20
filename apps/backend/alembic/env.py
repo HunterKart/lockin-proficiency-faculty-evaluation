@@ -22,7 +22,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option('sqlalchemy.url', settings.alembic_database_url)
+config.set_main_option("sqlalchemy.url", settings.alembic_database_url)
 
 import_all_models()
 target_metadata = Base.metadata
@@ -30,18 +30,21 @@ target_metadata = Base.metadata
 
 def _configure_online_context(connection) -> None:
     dialect_name = connection.dialect.name
-    is_mysql = dialect_name.startswith('mysql')
+    is_mysql = dialect_name.startswith("mysql")
 
-    kwargs: dict[str, object] = {'connection': connection, 'target_metadata': target_metadata}
+    kwargs: dict[str, object] = {
+        "connection": connection,
+        "target_metadata": target_metadata,
+    }
     if is_mysql:
-        kwargs['transaction_per_migration'] = False
+        kwargs["transaction_per_migration"] = False
 
     context.configure(**kwargs)
 
     if is_mysql:
         revision = context.get_context().get_current_revision()
-        connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
-        if revision == '0011_user_prefs_profile_image':
+        connection.execute(text("SET time_zone = :tz"), {"tz": MYSQL_TIMEZONE_OFFSET})
+        if revision == "0011_user_prefs_profile_image":
             email_nullable = connection.execute(
                 text(
                     "SELECT IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS "
@@ -50,15 +53,15 @@ def _configure_online_context(connection) -> None:
                     "AND COLUMN_NAME = 'email'"
                 )
             ).scalar_one_or_none()
-            if email_nullable == 'YES':
+            if email_nullable == "YES":
                 context.log.warn(
                     "Detected schema drift: users.email is nullable but alembic_version is still "
                     "at 0011_user_prefs_profile_image. "
                     "Run `alembic stamp 0012_make_users_email_nullable` "
                     "to realign before upgrading."
                 )
-    elif dialect_name != 'sqlite':
-        connection.execute(text("SET time_zone = :tz"), {'tz': MYSQL_TIMEZONE_OFFSET})
+    elif dialect_name != "sqlite":
+        connection.execute(text("SET time_zone = :tz"), {"tz": MYSQL_TIMEZONE_OFFSET})
 
 
 def run_migrations_offline() -> None:
@@ -67,7 +70,7 @@ def run_migrations_offline() -> None:
         url=settings.alembic_database_url,
         target_metadata=target_metadata,
         literal_binds=True,
-        dialect_opts={'paramstyle': 'named'},
+        dialect_opts={"paramstyle": "named"},
     )
 
     with context.begin_transaction():
@@ -79,17 +82,17 @@ def run_migrations_online() -> None:
 
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
-        prefix='sqlalchemy.',
+        prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )
 
     with connectable.connect() as connection:
-        if connection.dialect.name.startswith('mysql'):
-            connection = connection.execution_options(isolation_level='AUTOCOMMIT')
+        if connection.dialect.name.startswith("mysql"):
+            connection = connection.execution_options(isolation_level="AUTOCOMMIT")
 
         _configure_online_context(connection)
 
-        if connection.dialect.name.startswith('mysql'):
+        if connection.dialect.name.startswith("mysql"):
             context.run_migrations()
         else:
             with context.begin_transaction():

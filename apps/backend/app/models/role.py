@@ -17,7 +17,7 @@ class RoleName(str, Enum):
     FACULTY = 'faculty'
     DEPARTMENT_HEAD = 'department_head'
     UNIVERSITY_ADMIN = 'university_admin'
-    SUPER_ADMIN = 'super_admin'
+    PLATFORM_ADMIN = 'platform_admin'
 
 
 class Role(Base):

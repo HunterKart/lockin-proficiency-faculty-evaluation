@@ -6,20 +6,8 @@
 #
 --extra-index-url https://download.pytorch.org/whl/cpu
 
-absl-py==2.3.1
-    # via tensorboard
-accelerate==1.11.0
-    # via
-    #   -r requirements-prod.in
-    #   peft
-aiohappyeyeballs==2.6.1
-    # via aiohttp
-aiohttp==3.13.1
-    # via fsspec
 aiomysql==0.2.0
     # via -r requirements-prod.in
-aiosignal==1.4.0
-    # via aiohttp
 aiosmtplib==3.0.2
     # via fastapi-mail
 aiosqlite==0.21.0
@@ -39,8 +27,6 @@ argon2-cffi==23.1.0
     # via pwdlib
 argon2-cffi-bindings==25.1.0
     # via argon2-cffi
-attrs==25.4.0
-    # via aiohttp
 bcrypt==4.3.0
     # via pwdlib
 blinker==1.9.0
@@ -73,10 +59,6 @@ click==8.3.0
     #   uvicorn
 cloudpathlib==0.23.0
     # via weasel
-coloredlogs==15.0.1
-    # via
-    #   onnxruntime
-    #   onnxruntime-tools
 confection==1.3.3
     # via
     #   spacy
@@ -97,17 +79,8 @@ cymem==2.0.13
     #   preshed
     #   spacy
     #   thinc
-datasets==4.2.0
-    # via
-    #   -r requirements-prod.in
-    #   evaluate
 deprecated==1.2.18
     # via limits
-dill==0.4.0
-    # via
-    #   datasets
-    #   evaluate
-    #   multiprocess
 distro==1.9.0
     # via google-genai
 dnspython==2.8.0
@@ -121,8 +94,6 @@ en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_
     # via -r requirements-prod.in
 et-xmlfile==2.0.0
     # via openpyxl
-evaluate==0.4.6
-    # via -r requirements-prod.in
 factory-boy==3.3.3
     # via -r requirements-dev.in
 faker==37.11.0
@@ -141,22 +112,13 @@ fastapi-users-db-sqlalchemy==7.0.0
     # via fastapi-users
 filelock==3.20.0
     # via
-    #   datasets
     #   huggingface-hub
     #   torch
     #   transformers
-flatbuffers==25.9.23
-    # via onnxruntime
 fonttools[woff]==4.60.1
     # via weasyprint
-frozenlist==1.8.0
+fsspec==2025.9.0
     # via
-    #   aiohttp
-    #   aiosignal
-fsspec[http]==2025.9.0
-    # via
-    #   datasets
-    #   evaluate
     #   huggingface-hub
     #   torch
 google-auth[requests]==2.49.1
@@ -165,8 +127,6 @@ google-genai==1.70.0
     # via -r requirements-prod.in
 greenlet==3.2.4
     # via sqlalchemy
-grpcio==1.76.0
-    # via tensorboard
 gunicorn==23.0.0
     # via -r requirements-prod.in
 h11==0.16.0
@@ -180,29 +140,19 @@ httpcore==1.0.9
 httpx==0.28.1
     # via
     #   -r requirements-dev.in
-    #   datasets
     #   google-genai
     #   respx
     #   weasel
 huggingface-hub==0.35.3
     # via
-    #   accelerate
-    #   datasets
-    #   evaluate
-    #   optimum
-    #   peft
-    #   sentence-transformers
     #   tokenizers
     #   transformers
-humanfriendly==10.0
-    # via coloredlogs
 idna==3.11
     # via
     #   anyio
     #   email-validator
     #   httpx
     #   requests
-    #   yarl
 iniconfig==2.3.0
     # via pytest
 jinja2==3.1.6
@@ -211,10 +161,6 @@ jinja2==3.1.6
     #   fastapi-mail
     #   spacy
     #   torch
-joblib==1.5.2
-    # via scikit-learn
-keybert==0.9.0
-    # via -r requirements-prod.in
 limits==5.6.0
     # via slowapi
 lxml==6.0.2
@@ -223,29 +169,16 @@ makefun==1.16.0
     # via fastapi-users
 mako==1.3.10
     # via alembic
-markdown==3.9
-    # via tensorboard
 markdown-it-py==4.0.0
     # via rich
 markupsafe==3.0.3
     # via
     #   jinja2
     #   mako
-    #   werkzeug
 mdurl==0.1.2
     # via markdown-it-py
-ml-dtypes==0.5.3
-    # via onnx
 mpmath==1.3.0
     # via sympy
-multidict==6.7.0
-    # via
-    #   aiohttp
-    #   yarl
-multiprocess==0.70.16
-    # via
-    #   datasets
-    #   evaluate
 murmurhash==1.0.15
     # via
     #   preshed
@@ -256,75 +189,30 @@ networkx==3.5
 numpy==2.3.4
     # via
     #   -r requirements-prod.in
-    #   accelerate
     #   blis
-    #   datasets
-    #   evaluate
-    #   keybert
-    #   ml-dtypes
-    #   onnx
-    #   onnxruntime
-    #   onnxruntime-tools
-    #   optimum
     #   pandas
-    #   peft
-    #   scikit-learn
-    #   scipy
     #   spacy
-    #   tensorboard
     #   thinc
     #   transformers
-onnx==1.19.1
-    # via
-    #   -r requirements-prod.in
-    #   onnxruntime-tools
-    #   optimum-onnx
-onnxruntime==1.23.1
-    # via
-    #   -r requirements-prod.in
-    #   optimum-onnx
-onnxruntime-tools==1.7.0
-    # via -r requirements-prod.in
 openpyxl==3.1.5
     # via -r requirements-prod.in
-optimum[onnxruntime]==2.0.0
-    # via
-    #   -r requirements-prod.in
-    #   optimum-onnx
-optimum-onnx[onnxruntime]==0.0.3
-    # via optimum
 packaging==25.0
     # via
-    #   accelerate
-    #   datasets
-    #   evaluate
     #   gunicorn
     #   huggingface-hub
     #   limits
-    #   onnxruntime
-    #   onnxruntime-tools
-    #   optimum
-    #   peft
     #   pytest
     #   spacy
-    #   tensorboard
     #   thinc
     #   transformers
     #   weasel
 pandas==2.3.3
-    # via
-    #   -r requirements-prod.in
-    #   datasets
-    #   evaluate
-peft==0.17.1
     # via -r requirements-prod.in
 phonenumbers==9.0.18
     # via -r requirements-prod.in
 pillow==12.0.0
     # via
     #   -r requirements-prod.in
-    #   sentence-transformers
-    #   tensorboard
     #   weasyprint
 pluggy==1.6.0
     # via
@@ -334,28 +222,8 @@ preshed==3.0.13
     # via
     #   spacy
     #   thinc
-propcache==0.4.1
-    # via
-    #   aiohttp
-    #   yarl
-protobuf==6.33.0
-    # via
-    #   onnx
-    #   onnxruntime
-    #   tensorboard
-psutil==7.1.1
-    # via
-    #   accelerate
-    #   onnxruntime-tools
-    #   peft
 pwdlib[argon2,bcrypt]==0.2.1
     # via fastapi-users
-py-cpuinfo==9.0.0
-    # via onnxruntime-tools
-py3nvml==0.2.7
-    # via onnxruntime-tools
-pyarrow==21.0.0
-    # via datasets
 pyasn1==0.6.1
     # via pyasn1-modules
 pyasn1-modules==0.4.2
@@ -423,10 +291,7 @@ pytz==2025.2
     #   pandas
 pyyaml==6.0.3
     # via
-    #   accelerate
-    #   datasets
     #   huggingface-hub
-    #   peft
     #   transformers
 redis==6.4.0
     # via
@@ -436,8 +301,6 @@ regex==2025.10.23
     # via transformers
 requests==2.32.5
     # via
-    #   datasets
-    #   evaluate
     #   google-auth
     #   google-genai
     #   huggingface-hub
@@ -446,30 +309,13 @@ requests==2.32.5
 respx==0.22.0
     # via -r requirements-dev.in
 rich==14.2.0
-    # via
-    #   keybert
-    #   typer
+    # via typer
 rq==2.6.0
     # via -r requirements-prod.in
 ruff==0.14.1
     # via -r requirements-dev.in
 safetensors==0.6.2
-    # via
-    #   accelerate
-    #   peft
-    #   transformers
-scikit-learn==1.7.2
-    # via
-    #   keybert
-    #   sentence-transformers
-scipy==1.16.2
-    # via
-    #   scikit-learn
-    #   sentence-transformers
-sentence-transformers==5.1.1
-    # via
-    #   -r requirements-prod.in
-    #   keybert
+    # via transformers
 sentencepiece==0.2.1
     # via -r requirements-prod.in
 shellingham==1.5.4
@@ -505,19 +351,11 @@ starlette==0.48.0
     #   fastapi
     #   fastapi-mail
 sympy==1.14.0
-    # via
-    #   onnxruntime
-    #   torch
+    # via torch
 tenacity==9.1.2
     # via google-genai
-tensorboard==2.20.0
-    # via -r requirements-prod.in
-tensorboard-data-server==0.7.2
-    # via tensorboard
 thinc==8.3.13
     # via spacy
-threadpoolctl==3.6.0
-    # via scikit-learn
 tinycss2==1.4.0
     # via
     #   cssselect2
@@ -527,50 +365,31 @@ tinyhtml5==2.0.0
 tokenizers==0.21.4
     # via transformers
 torch==2.9.0+cpu
-    # via
-    #   -r requirements-docker-dev.in
-    #   -r requirements-prod.in
-    #   accelerate
-    #   optimum
-    #   peft
-    #   sentence-transformers
+    # via -r requirements-prod.in
 tqdm==4.67.1
     # via
-    #   datasets
-    #   evaluate
     #   huggingface-hub
-    #   peft
-    #   sentence-transformers
     #   spacy
     #   transformers
 transformers==4.55.4
-    # via
-    #   -r requirements-prod.in
-    #   optimum
-    #   optimum-onnx
-    #   peft
-    #   sentence-transformers
+    # via -r requirements-prod.in
 typer==0.24.1
     # via
     #   spacy
     #   weasel
 typing-extensions==4.15.0
     # via
-    #   aiosignal
     #   aiosqlite
     #   alembic
     #   anyio
     #   fastapi
     #   google-genai
-    #   grpcio
     #   huggingface-hub
     #   limits
-    #   onnx
     #   pydantic
     #   pydantic-core
     #   pytest-asyncio
     #   python-docx
-    #   sentence-transformers
     #   sqlalchemy
     #   starlette
     #   torch
@@ -603,20 +422,10 @@ webencodings==0.5.1
     #   tinyhtml5
 websockets==15.0.1
     # via google-genai
-werkzeug==3.1.3
-    # via tensorboard
 wrapt==1.17.3
     # via
     #   deprecated
     #   smart-open
-xmltodict==1.0.2
-    # via py3nvml
-xxhash==3.6.0
-    # via
-    #   datasets
-    #   evaluate
-yarl==1.22.0
-    # via aiohttp
 zopfli==0.2.3.post1
     # via fonttools
 

@@ -1,13 +1,26 @@
 from __future__ import annotations
 
+from datetime import timedelta
+from pathlib import Path
+
 import pytest
 from app.core.identifiers import derive_username_from_acronym_school_id
+from app.core.timezone import ensure_timezone, now
 from app.models.department import Department
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import RoleName
+from app.models.university_setup_import import (
+    UniversitySetupImportRow,
+    UniversitySetupImportRowStatus,
+    UniversitySetupImportSession,
+    UniversitySetupImportStatus,
+    UniversitySetupImportType,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
+from app.services.university_setup_imports import UniversitySetupImportSessionService
+from app.services.university_setup_users import UniversitySetupUsersService
 from fastapi import status
 from fastapi_users.password import PasswordHelper
 from httpx import AsyncClient
@@ -87,6 +100,28 @@ async def _seed_user(
     return user
 
 
+async def _run_users_import_analysis(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupUsersService(db_session).run_users_import_analysis_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
+async def _run_users_import_apply(
+    db_session: AsyncSession,
+    *,
+    session_id: int,
+) -> None:
+    await UniversitySetupUsersService(db_session).run_users_import_apply_session(
+        session_id=session_id
+    )
+    db_session.expire_all()
+
+
 @pytest.mark.asyncio
 async def test_list_users_returns_only_current_university_users(
     api_client: AsyncClient,
@@ -99,7 +134,7 @@ async def test_list_users_returns_only_current_university_users(
     department, program = await _seed_department_and_program(
         db_session, university_id=admin_context.university.id
     )
-    await _seed_user(
+    seeded_user = await _seed_user(
         db_session,
         university_id=admin_context.university.id,
         role_id=roles[RoleName.STUDENT].id,
@@ -108,6 +143,13 @@ async def test_list_users_returns_only_current_university_users(
         school_id='2024001',
         username='evu-2024001',
     )
+    db_session.add(
+        UserRole(
+            user_id=seeded_user.id,
+            role_id=roles[RoleName.DEPARTMENT_HEAD].id,
+        )
+    )
+    await db_session.commit()
 
     other_university = await university_factory(name='Another University')
     other_department, other_program = await _seed_department_and_program(
@@ -123,11 +165,15 @@ async def test_list_users_returns_only_current_university_users(
         username='another-999',
     )
 
-    response = await api_client.get('/api/v1/university-admin/university-setup/users')
+    response = await api_client.get(
+        '/api/v1/university-admin/university-setup/users',
+        params={'q': '', 'role': 'all', 'page': 1, 'pageSize': 5},
+    )
 
     assert response.status_code == status.HTTP_200_OK, response.text
     body = response.json()
     assert [item['schoolId'] for item in body['users']] == ['2024001']
+    assert body['users'][0]['role'] == 'department_head'
     assert {role['name'] for role in body['meta']['roles']} == {
         'student',
         'faculty',
@@ -534,16 +580,32 @@ async def test_analyze_users_import_returns_preview_and_duplicates(
         files={'file': ('users.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['rowsDetected'] == 2
-    assert body['validRows'] == 2
-    assert body['warningCount'] == 1
-    assert body['errorCount'] == 0
-    assert body['rows'][0]['departmentName'] == 'College of Computer Science'
-    assert body['rows'][0]['programName'] == 'BS Information Technology'
-    assert body['rows'][1]['assignAsDepartmentHead'] is True
-    assert body['duplicateMatches'][0]['schoolId'] == '23210792'
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'ready_for_apply'
+    assert session_body['rowsDetected'] == 2
+    assert session_body['validRows'] == 2
+    assert session_body['warningCount'] == 1
+    assert session_body['errorCount'] == 0
+    assert session_body['duplicateMatches'][0]['schoolId'] == '23210792'
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows_body = rows_response.json()
+    assert rows_body['rows'][0]['departmentName'] == 'College of Computer Science'
+    assert rows_body['rows'][0]['programName'] == 'BS Information Technology'
+    assert rows_body['rows'][1]['assignAsDepartmentHead'] is True
 
 
 @pytest.mark.asyncio
@@ -553,7 +615,8 @@ async def test_analyze_users_import_flags_invalid_department_and_program_rules(
     db_session: AsyncSession,
 ) -> None:
     await login_admin(api_client, admin_context)
-    await _seed_department_and_program(db_session, university_id=admin_context.university.id)
+    university_id = admin_context.university.id
+    await _seed_department_and_program(db_session, university_id=university_id)
 
     csv_payload = (
         'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
@@ -565,14 +628,153 @@ async def test_analyze_users_import_flags_invalid_department_and_program_rules(
         files={'file': ('users.csv', csv_payload, 'text/csv')},
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['errorCount'] == 2
-    assert 'Unknown department alias "UNKNOWN".' in body['rows'][0]['messages']
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    session_id = response.json()['sessionId']
+
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'analysis_failed'
+    assert session_body['errorCount'] == 2
+    assert session_body['lastErrorCode'] == 'IMPORT_VALIDATION_FAILED'
+
+    rows_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}/rows',
+        params={'status': 'all'},
+    )
+    assert rows_response.status_code == status.HTTP_200_OK, rows_response.text
+    rows_body = rows_response.json()
+    assert 'Unknown department code "UNKNOWN".' in rows_body['rows'][0]['messages']
     assert (
         'Program code must be blank for faculty and department heads.'
-        in body['rows'][1]['messages']
+        in rows_body['rows'][1]['messages']
     )
+
+
+@pytest.mark.asyncio
+async def test_analyze_users_import_rejects_files_above_25_mb(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+) -> None:
+    await login_admin(api_client, admin_context)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={
+            'file': (
+                'users.csv',
+                b'a' * (25 * 1024 * 1024 + 1),
+                'text/csv',
+            )
+        },
+    )
+
+    assert response.status_code == status.HTTP_413_CONTENT_TOO_LARGE, response.text
+    body = response.json()
+    assert body['error']['code'] == 'IMPORT_FILE_TOO_LARGE'
+    assert body['error']['message'] == 'Users import files must be 25 MB or smaller.'
+
+
+@pytest.mark.asyncio
+async def test_discard_users_import_session_removes_review_state(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    tmp_path,
+) -> None:
+    await login_admin(api_client, admin_context)
+    staged_file = tmp_path / 'users-review.csv'
+    staged_file.write_text('users draft', encoding='utf-8')
+
+    import_session = UniversitySetupImportSession(
+        university_id=admin_context.university.id,
+        created_by_user_id=admin_context.user.id,
+        import_type=UniversitySetupImportType.USERS,
+        status=UniversitySetupImportStatus.READY_FOR_APPLY,
+        source_filename='users.csv',
+        source_content_type='text/csv',
+        source_file_hash='draft-hash',
+        source_file_size_bytes=12,
+        source_file_path=str(staged_file),
+        metadata_json={},
+        duplicate_summary_json=[],
+        result_summary_json=None,
+        global_errors_json=[],
+        rows_detected=1,
+        valid_rows=1,
+        warning_count=0,
+        error_count=0,
+        expires_at=ensure_timezone(now()) + timedelta(hours=1),
+    )
+    db_session.add(import_session)
+    await db_session.flush()
+    db_session.add(
+        UniversitySetupImportRow(
+            session_id=import_session.id,
+            row_number=2,
+            row_status=UniversitySetupImportRowStatus.VALID,
+            messages_json=[],
+            payload_json={'rowNumber': 2},
+        )
+    )
+    await db_session.commit()
+    session_id = import_session.id
+
+    response = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+
+    assert response.status_code == status.HTTP_200_OK, response.text
+    assert response.json() == {'sessionId': session_id, 'discarded': True}
+    db_session.expire_all()
+    assert await db_session.get(UniversitySetupImportSession, session_id) is None
+    remaining_row = await db_session.scalar(
+        select(UniversitySetupImportRow.id).where(UniversitySetupImportRow.session_id == session_id)
+    )
+    assert remaining_row is None
+    assert not Path(staged_file).exists()
+
+
+@pytest.mark.asyncio
+async def test_discard_users_import_session_rejects_apply_in_progress(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    import_session = UniversitySetupImportSession(
+        university_id=admin_context.university.id,
+        created_by_user_id=admin_context.user.id,
+        import_type=UniversitySetupImportType.USERS,
+        status=UniversitySetupImportStatus.APPLY_QUEUED,
+        source_filename='users.csv',
+        source_content_type='text/csv',
+        source_file_hash='hash',
+        source_file_size_bytes=10,
+        source_file_path=None,
+        metadata_json={},
+        duplicate_summary_json=[],
+        result_summary_json=None,
+        global_errors_json=[],
+        rows_detected=1,
+        valid_rows=1,
+        warning_count=0,
+        error_count=0,
+        expires_at=ensure_timezone(now()) + timedelta(hours=1),
+    )
+    db_session.add(import_session)
+    await db_session.commit()
+
+    response = await api_client.delete(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{import_session.id}'
+    )
+
+    assert response.status_code == status.HTTP_409_CONFLICT, response.text
+    assert response.json()['error']['code'] == 'IMPORT_SESSION_NOT_DISCARDABLE'
 
 
 @pytest.mark.asyncio
@@ -616,43 +818,42 @@ async def test_apply_users_import_replaces_duplicates_and_assigns_department_hea
         last_name='Cortes',
     )
 
-    payload = {
-        'duplicateMode': 'replace',
-        'rows': [
-            {
-                'rowNumber': 2,
-                'role': 'student',
-                'schoolId': '23210792',
-                'lastName': 'Delos Santos',
-                'firstName': 'Maria',
-                'middleName': 'Reyes',
-                'departmentAlias': 'CCS',
-                'programCode': 'BSIT',
-                'assignAsDepartmentHead': False,
-            },
-            {
-                'rowNumber': 3,
-                'role': 'department_head',
-                'schoolId': '2024999',
-                'lastName': 'Navarro',
-                'firstName': 'Elena',
-                'middleName': 'Lopez',
-                'departmentAlias': 'CCS',
-                'programCode': None,
-                'assignAsDepartmentHead': True,
-            },
-        ],
-    }
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n'
+        'department_head,2024999,Navarro,Elena,Lopez,CCS,,true\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/users/import/apply',
-        json=payload,
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'leadingZeroConflictMode': 'replace',
+        },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['usersUpdated'] == 1
-    assert body['usersCreated'] == 1
-    assert body['departmentHeadAssignmentsApplied'] == 1
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    assert response.json()['status'] == 'apply_queued'
+
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['status'] == 'completed'
+    assert session_body['result']['usersUpdated'] == 1
+    assert session_body['result']['usersCreated'] == 1
+    assert session_body['result']['departmentHeadAssignmentsApplied'] == 1
 
     await db_session.refresh(existing_user)
     assert existing_user.first_name == 'Maria'
@@ -696,27 +897,32 @@ async def test_apply_users_import_assigns_department_head_even_without_explicit_
     department_id = department.id
     previous_head_id = previous_head.id
 
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={
+            'file': (
+                'users.csv',
+                'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+                'department_head,20240101,Navarro,Elena,Lopez,CCS,,false\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/users/import/apply',
         json={
+            'sessionId': session_id,
             'duplicateMode': 'replace',
-            'rows': [
-                {
-                    'rowNumber': 2,
-                    'role': 'department_head',
-                    'schoolId': '20240101',
-                    'lastName': 'Navarro',
-                    'firstName': 'Elena',
-                    'middleName': 'Lopez',
-                    'departmentAlias': 'CCS',
-                    'programCode': None,
-                    'assignAsDepartmentHead': False,
-                }
-            ],
+            'leadingZeroConflictMode': 'replace',
         },
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_users_import_apply(db_session, session_id=session_id)
     db_session.expire_all()
     created_head = await db_session.scalar(select(User).where(User.school_id == '20240101'))
     refreshed_previous_head = await db_session.scalar(
@@ -743,6 +949,196 @@ async def test_apply_users_import_skips_duplicates_and_imports_new_rows(
     roles,
 ) -> None:
     await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    university_acronym = admin_context.university.acronym
+    department, program = await _seed_department_and_program(
+        db_session, university_id=university_id
+    )
+    existing_user = await _seed_user(
+        db_session,
+        university_id=university_id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
+        first_name='Judy',
+        last_name='Cortes',
+    )
+
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,23210792,Delos Santos,Maria,Reyes,CCS,BSIT,false\n'
+        'faculty,20240031,Garcia,Nina,Santos,CCS,,false\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'skip',
+            'leadingZeroConflictMode': 'replace',
+        },
+    )
+
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    session_body = session_response.json()
+    assert session_body['result']['usersSkipped'] == 1
+    assert session_body['result']['usersCreated'] == 1
+
+    await db_session.refresh(existing_user)
+    assert existing_user.first_name == 'Judy'
+    created_user = await db_session.scalar(select(User).where(User.school_id == '20240031'))
+    assert created_user is not None
+    assert created_user.middle_name == 'Santos'
+    expected_username = derive_username_from_acronym_school_id(
+        university_acronym,
+        '20240031',
+    )
+    verified, upgraded_hash = password_helper.verify_and_update(
+        expected_username,
+        created_user.hashed_password,
+    )
+    assert verified is True
+    assert upgraded_hash is not None
+
+
+@pytest.mark.asyncio
+async def test_analyze_users_import_warns_on_leading_zero_school_id_variant(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
+        first_name='Judy',
+        last_name='Cortes',
+    )
+
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,023210792,Cortes,Judy,,CCS,BSIT,false\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
+    assert body['warningCount'] == 1
+    assert body['errorCount'] == 0
+    assert body['duplicateMatches'] == []
+    assert body['leadingZeroConflicts'][0]['existingSchoolId'] == '23210792'
+
+
+@pytest.mark.asyncio
+async def test_apply_users_import_replaces_leading_zero_school_id_variant(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    department, program = await _seed_department_and_program(
+        db_session, university_id=university_id
+    )
+    existing_user = await _seed_user(
+        db_session,
+        university_id=university_id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
+        first_name='Judy',
+        last_name='Cortes',
+    )
+
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,023210792,Cortes,Judy,,CCS,BSIT,false\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'leadingZeroConflictMode': 'replace',
+        },
+    )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    await db_session.refresh(existing_user)
+    assert existing_user.school_id == '023210792'
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['result']['leadingZeroConflictsReplaced'] == 1
+    duplicate_row = await db_session.scalar(
+        select(User).where(
+            User.university_id == university_id,
+            User.school_id == '23210792',
+        )
+    )
+    assert duplicate_row is None
+
+
+@pytest.mark.asyncio
+async def test_apply_users_import_uses_existing_leading_zero_school_id_variant(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
     department, program = await _seed_department_and_program(
         db_session, university_id=admin_context.university.id
     )
@@ -760,45 +1156,205 @@ async def test_apply_users_import_skips_duplicates_and_imports_new_rows(
         last_name='Cortes',
     )
 
-    payload = {
-        'duplicateMode': 'skip',
-        'rows': [
-            {
-                'rowNumber': 2,
-                'role': 'student',
-                'schoolId': '23210792',
-                'lastName': 'Delos Santos',
-                'firstName': 'Maria',
-                'middleName': 'Reyes',
-                'departmentAlias': 'CCS',
-                'programCode': 'BSIT',
-                'assignAsDepartmentHead': False,
-            },
-            {
-                'rowNumber': 3,
-                'role': 'faculty',
-                'schoolId': '20240031',
-                'lastName': 'Garcia',
-                'firstName': 'Nina',
-                'middleName': 'Santos',
-                'departmentAlias': 'CCS',
-                'programCode': None,
-                'assignAsDepartmentHead': False,
-            },
-        ],
-    }
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,023210792,Cortes,Judy,,CCS,BSIT,false\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
     response = await api_client.post(
         '/api/v1/university-admin/university-setup/users/import/apply',
-        json=payload,
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'leadingZeroConflictMode': 'use_existing',
+        },
+    )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['result']['leadingZeroConflictsUsedExisting'] == 1
+    await db_session.refresh(existing_user)
+    assert existing_user.school_id == '23210792'
+    assert existing_user.first_name == 'Judy'
+
+
+@pytest.mark.asyncio
+async def test_apply_users_import_skips_leading_zero_school_id_variant(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    department, program = await _seed_department_and_program(
+        db_session, university_id=admin_context.university.id
+    )
+    existing_user = await _seed_user(
+        db_session,
+        university_id=admin_context.university.id,
+        role_id=roles[RoleName.STUDENT].id,
+        department_id=department.id,
+        program_id=program.id,
+        school_id='23210792',
+        username=derive_username_from_acronym_school_id(
+            admin_context.university.acronym, '23210792'
+        ),
+        first_name='Judy',
+        last_name='Cortes',
     )
 
-    assert response.status_code == status.HTTP_200_OK, response.text
-    body = response.json()
-    assert body['usersSkipped'] == 1
-    assert body['usersCreated'] == 1
+    csv_payload = (
+        'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+        'student,023210792,Cortes,Judy,,CCS,BSIT,false\n'
+    )
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={'file': ('users.csv', csv_payload, 'text/csv')},
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
 
+    response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'leadingZeroConflictMode': 'skip',
+        },
+    )
+    assert response.status_code == status.HTTP_202_ACCEPTED, response.text
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['result']['usersSkipped'] == 1
+    assert session_response.json()['result']['leadingZeroConflictsSkipped'] == 1
     await db_session.refresh(existing_user)
-    assert existing_user.first_name == 'Judy'
-    created_user = await db_session.scalar(select(User).where(User.school_id == '20240031'))
-    assert created_user is not None
-    assert created_user.middle_name == 'Santos'
+    assert existing_user.school_id == '23210792'
+
+
+@pytest.mark.asyncio
+async def test_completed_users_import_stays_in_overview_history_after_ttl_cleanup(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    university_id = admin_context.university.id
+    await _seed_department_and_program(db_session, university_id=university_id)
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={
+            'file': (
+                'users.csv',
+                'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+                'faculty,20240031,Garcia,Nina,Santos,CCS,,false\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+
+    apply_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'leadingZeroConflictMode': 'replace',
+        },
+    )
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    import_session = await UniversitySetupImportSessionService(db_session).get_session(
+        university_id=university_id,
+        import_type=UniversitySetupImportType.USERS,
+        session_id=session_id,
+    )
+    assert import_session is not None
+    import_session.expires_at = ensure_timezone(now()) - timedelta(minutes=1)
+    await db_session.commit()
+
+    await UniversitySetupImportSessionService(db_session).cleanup_expired_sessions()
+    await db_session.commit()
+
+    session_response = await api_client.get(
+        f'/api/v1/university-admin/university-setup/users/import/sessions/{session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    assert session_response.json()['status'] == 'completed'
+    assert session_response.json()['hasStagedRows'] is False
+
+    overview_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/import-sessions',
+    )
+    assert overview_response.status_code == status.HTTP_200_OK, overview_response.text
+    overview_body = overview_response.json()
+    assert overview_body['summary']['completedCount'] >= 1
+    assert any(item['sessionId'] == session_id for item in overview_body['items'])
+
+
+@pytest.mark.asyncio
+async def test_users_import_completion_creates_university_admin_notification(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+) -> None:
+    await login_admin(api_client, admin_context)
+    await _seed_department_and_program(db_session, university_id=admin_context.university.id)
+
+    analyze_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/analyze',
+        files={
+            'file': (
+                'users.csv',
+                'role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head\n'
+                'faculty,20240031,Garcia,Nina,Santos,CCS,,false\n',
+                'text/csv',
+            )
+        },
+    )
+    assert analyze_response.status_code == status.HTTP_202_ACCEPTED, analyze_response.text
+    session_id = analyze_response.json()['sessionId']
+    await _run_users_import_analysis(db_session, session_id=session_id)
+    await api_client.post(
+        '/api/v1/university-admin/university-setup/users/import/apply',
+        json={
+            'sessionId': session_id,
+            'duplicateMode': 'replace',
+            'leadingZeroConflictMode': 'replace',
+        },
+    )
+    await _run_users_import_apply(db_session, session_id=session_id)
+
+    notifications_response = await api_client.get('/api/v1/notifications')
+    assert notifications_response.status_code == status.HTTP_200_OK, notifications_response.text
+    notifications_body = notifications_response.json()
+    assert notifications_body['unreadCount'] >= 1
+    assert any(
+        item['actionType'] == 'UNIVERSITY_SETUP_IMPORT_COMPLETED'
+        and item['actionSearch']
+        == {
+            'view': 'university_setup_overview',
+            'importSessionId': str(session_id),
+        }
+        for item in notifications_body['items']
+    )

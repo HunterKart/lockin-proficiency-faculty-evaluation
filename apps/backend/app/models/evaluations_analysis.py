@@ -33,6 +33,11 @@ if TYPE_CHECKING:
         EvaluationSubmission,
         EvaluationSubmissionItem,
     )
+    from app.models.historical_evaluations import (
+        HistoricalEvaluationArchive,
+        HistoricalEvaluationRecord,
+    )
+    from app.models.university import University
 
 
 class AnalysisRunStatus(str, Enum):
@@ -66,8 +71,6 @@ class AnalysisScoreComposition(str, Enum):
 
 class AnalysisSource(str, Enum):
     PRIMARY = 'primary'
-    GEMINI = 'gemini'
-    PRIMARY_FALLBACK = 'primary_fallback'
 
 
 class AnalysisSentimentLabel(str, Enum):
@@ -86,10 +89,73 @@ class AnalysisKeyphraseSentimentSource(str, Enum):
     ANALYZED = 'analyzed'
 
 
+class AnalysisTimeframeSourceKind(str, Enum):
+    LIVE_PERIOD = 'live_period'
+    HISTORICAL_ARCHIVE = 'historical_archive'
+
+
+class EvaluationAnalysisTimeframe(Base):
+    __tablename__ = 'evaluation_analysis_timeframes'
+    __table_args__ = (
+        UniqueConstraint('source_period_id', name='uq_eval_analysis_timeframes_period_id'),
+        UniqueConstraint('source_archive_id', name='uq_eval_analysis_timeframes_archive_id'),
+        Index(
+            'ix_eval_analysis_timeframes_university_term',
+            'university_id',
+            'academic_year_label',
+            'term_label',
+            'assessment_period',
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
+    university_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey('universities.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    source_kind: Mapped[AnalysisTimeframeSourceKind] = mapped_column(
+        SAEnum(
+            AnalysisTimeframeSourceKind,
+            name='evaluation_analysis_timeframe_source_kind',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+    )
+    source_period_id: Mapped[int | None] = mapped_column(
+        ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
+        nullable=True,
+    )
+    source_archive_id: Mapped[int | None] = mapped_column(
+        ForeignKey('historical_evaluation_archives.id', ondelete='CASCADE'),
+        nullable=True,
+    )
+    academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
+    term_label: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    assessment_period: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    university: Mapped[University] = relationship()
+    source_period: Mapped[EvaluationPeriod | None] = relationship(foreign_keys=[source_period_id])
+    source_archive: Mapped[HistoricalEvaluationArchive | None] = relationship(
+        foreign_keys=[source_archive_id]
+    )
+
+
 class EvaluationAnalysisRun(Base):
     __tablename__ = 'evaluation_analysis_runs'
     __table_args__ = (
         UniqueConstraint('period_id', name='uq_eval_analysis_runs_period_id'),
+        UniqueConstraint('timeframe_id', name='uq_eval_analysis_runs_timeframe_id'),
         CheckConstraint(
             'score_composition IS NULL OR score_composition IN '
             "('composite', 'quantitative_only', 'qualitative_only', "
@@ -99,8 +165,12 @@ class EvaluationAnalysisRun(Base):
     )
 
     id: Mapped[int] = mapped_column(SQLBigInt, primary_key=True, autoincrement=True)
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
+        nullable=True,
+    )
+    timeframe_id: Mapped[int] = mapped_column(
+        ForeignKey('evaluation_analysis_timeframes.id', ondelete='CASCADE'),
         nullable=False,
     )
     status: Mapped[AnalysisRunStatus] = mapped_column(
@@ -131,6 +201,11 @@ class EvaluationAnalysisRun(Base):
     )
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     batch_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+    source_record_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default='0',
+    )
     batches_completed: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     batches_skipped: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     no_responses: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='0')
@@ -156,7 +231,8 @@ class EvaluationAnalysisRun(Base):
         onupdate=func.now(),
     )
 
-    period: Mapped[EvaluationPeriod] = relationship()
+    period: Mapped[EvaluationPeriod | None] = relationship()
+    timeframe: Mapped[EvaluationAnalysisTimeframe] = relationship()
     batches: Mapped[list[EvaluationAnalysisBatch]] = relationship(
         back_populates='run',
         cascade='all, delete-orphan',
@@ -189,8 +265,10 @@ class EvaluationAnalysisBatch(Base):
         default=AnalysisBatchStatus.PENDING,
         server_default=AnalysisBatchStatus.PENDING.value,
     )
-    response_id_start: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
-    response_id_end: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    response_id_start: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    response_id_end: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    historical_record_id_start: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    historical_record_id_end: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     error_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     error_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -207,6 +285,17 @@ class EvaluationAnalysisBatch(Base):
     )
 
     run: Mapped[EvaluationAnalysisRun] = relationship(back_populates='batches')
+
+    @property
+    def has_live_scope(self) -> bool:
+        return self.response_id_start is not None and self.response_id_end is not None
+
+    @property
+    def has_historical_scope(self) -> bool:
+        return (
+            self.historical_record_id_start is not None
+            and self.historical_record_id_end is not None
+        )
 
 
 class EvaluationAnalysisQuantitativeAccumulator(Base):
@@ -232,9 +321,9 @@ class EvaluationAnalysisQuantitativeAccumulator(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     template_question_id: Mapped[int] = mapped_column(
@@ -288,9 +377,9 @@ class EvaluationAnalysisSubjectQuantitativeAccumulator(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     subject_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
@@ -345,9 +434,9 @@ class EvaluationAnalysisQuantitativeCriterionAccumulator(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     criterion_id: Mapped[int] = mapped_column(
@@ -386,9 +475,14 @@ class EvaluationAnalysisQualitativeResponse(Base):
         UniqueConstraint(
             'run_id', 'submission_item_id', name='uq_eval_analysis_responses_run_item'
         ),
+        UniqueConstraint(
+            'run_id',
+            'historical_record_id',
+            'template_question_id',
+            name='uq_eval_analysis_responses_run_hist_question',
+        ),
         CheckConstraint(
-            "(analysis_source = 'primary_fallback' AND low_confidence = 1) "
-            "OR (analysis_source IN ('primary', 'gemini') AND low_confidence = 0)",
+            "(analysis_source = 'primary' AND low_confidence IN (0, 1))",
             name='ck_eval_analysis_responses_low_confidence',
         ),
     )
@@ -398,17 +492,22 @@ class EvaluationAnalysisQualitativeResponse(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
-    response_id: Mapped[int] = mapped_column(
+    response_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_submissions.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
-    submission_item_id: Mapped[int] = mapped_column(
+    submission_item_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_submission_items.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
+    )
+    historical_record_id: Mapped[int | None] = mapped_column(
+        SQLBigInt,
+        ForeignKey('historical_evaluation_records.id', ondelete='CASCADE'),
+        nullable=True,
     )
     template_question_id: Mapped[int | None] = mapped_column(
         SQLBigInt,
@@ -427,6 +526,8 @@ class EvaluationAnalysisQualitativeResponse(Base):
         nullable=False,
     )
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
+    question_prompt_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
+    response_text_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)
     skipped: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='0')
     skip_reason: Mapped[AnalysisSkipReason | None] = mapped_column(
         SAEnum(
@@ -479,8 +580,9 @@ class EvaluationAnalysisQualitativeResponse(Base):
         onupdate=func.now(),
     )
 
-    submission: Mapped[EvaluationSubmission] = relationship(foreign_keys=[response_id])
-    submission_item: Mapped[EvaluationSubmissionItem] = relationship()
+    submission: Mapped[EvaluationSubmission | None] = relationship(foreign_keys=[response_id])
+    submission_item: Mapped[EvaluationSubmissionItem | None] = relationship()
+    historical_record: Mapped[HistoricalEvaluationRecord | None] = relationship()
     keyphrases: Mapped[list[EvaluationAnalysisKeyphrase]] = relationship(
         back_populates='qualitative_response',
         cascade='all, delete-orphan',
@@ -555,9 +657,9 @@ class EvaluationFacultyQuantitativeResult(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     question_averages: Mapped[dict] = mapped_column(JSON, nullable=False)
@@ -597,9 +699,9 @@ class EvaluationFacultyQualitativeResult(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     qualitative_score: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
@@ -635,9 +737,9 @@ class EvaluationFacultyResult(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     overall_score: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
@@ -675,9 +777,9 @@ class EvaluationSubjectResult(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     faculty_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     subject_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
@@ -714,9 +816,9 @@ class EvaluationDepartmentResult(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     department_id: Mapped[int] = mapped_column(
         SQLBigInt,
@@ -764,9 +866,9 @@ class EvaluationUniversityResult(Base):
         ForeignKey('evaluation_analysis_runs.id', ondelete='CASCADE'),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(
+    period_id: Mapped[int | None] = mapped_column(
         ForeignKey('evaluation_periods.id', ondelete='CASCADE'),
-        nullable=False,
+        nullable=True,
     )
     university_overall_score: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
     department_score_breakdown: Mapped[dict] = mapped_column(JSON, nullable=False)
@@ -813,11 +915,13 @@ __all__ = [
     'AnalysisRunStatus',
     'AnalysisScoreComposition',
     'AnalysisSource',
+    'AnalysisTimeframeSourceKind',
     'EvaluationAnalysisBatch',
     'EvaluationAnalysisKeyphrase',
     'EvaluationAnalysisQualitativeResponse',
     'EvaluationAnalysisQuantitativeCriterionAccumulator',
     'EvaluationAnalysisQuantitativeAccumulator',
+    'EvaluationAnalysisTimeframe',
     'EvaluationAnalysisSubjectQuantitativeAccumulator',
     'EvaluationAnalysisRun',
     'EvaluationDepartmentResult',

@@ -4,11 +4,24 @@ import { redirect, Route, Router, createRootRouteWithContext, Outlet } from '@ta
 import { lazy } from 'react'
 
 import AppShell from '@/App'
-import { ensureSession, sessionQueryOptions, UnauthorizedError } from '@/api/auth'
+import { sessionQueryOptions, type SessionResponse, UnauthorizedError } from '@/api/auth'
 import { canAccessEvaluationView, hasEvaluationView } from '@/features/evaluations'
 import { getManualSignupDraft } from '@/lib/manual-signup/draft'
 import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
+import { markProtectedRedirectSessionFailure } from '@/lib/auth-cache'
+import {
+  getRouteSessionSnapshot,
+  isFreshRouteSessionSnapshot,
+  ROUTE_SESSION_STALE_TIME_MS,
+} from '@/lib/route-session-cache'
 import { publicPaths } from '@/routes/paths'
+import {
+  normalizeDashboardSearchForView,
+  pruneViewLocalSearch,
+  searchToObject,
+  type DashboardSearch,
+  validateDashboardSearch,
+} from '@/routes/dashboard-search'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { allowedViewsForRole } from '@/routes/role-menu'
 
@@ -37,264 +50,27 @@ export type RouterContext = {
   queryClient: QueryClient | null
 }
 
-type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEGMENTS]
-type DashboardSearch = Record<string, unknown> & {
-  view?: string
-  notice?: string
-  registrationMode?: 'generate'
-  manageSchoolYears?: 'open'
-  assignmentStatus?: 'all' | 'scheduled' | 'active' | 'ended' | 'archived'
-  assignmentRole?: 'all' | 'student' | 'department_head'
-  assignmentSchoolYearId?: string
-  assignmentTemplateId?: string
-  assignmentSearch?: string
-  assignmentPage?: string
-  assignmentPageSize?: string
-  analysisRunSearch?: string
-  analysisRunSchoolYear?: string
-  analysisRunSemester?: string
-  analysisRunAssessmentPeriod?: 'midterm' | 'final'
-  analysisRunStatus?: 'pending' | 'in_progress' | 'completed' | 'completed_partial' | 'failed'
-  analysisRunPage?: string
-  analysisRunPageSize?: string
-  schoolYearStatus?: 'active' | 'inactive' | 'all'
-  schoolYearSearch?: string
-  schoolYearPage?: string
-  schoolYearPageSize?: string
+type ProtectedRouteContext = {
+  session: SessionResponse
 }
 
+type RoleRouteSegment = (typeof ROLE_ROUTE_SEGMENTS)[keyof typeof ROLE_ROUTE_SEGMENTS]
 const roleSegments = Object.values(ROLE_ROUTE_SEGMENTS) as RoleRouteSegment[]
 
 const isRoleRouteSegment = (value: string): value is RoleRouteSegment =>
   roleSegments.includes(value as RoleRouteSegment)
 
-const searchToObject = (search: unknown): Record<string, unknown> => {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  if (typeof search === 'object') {
-    return search as Record<string, unknown>
-  }
-  return {}
-}
-
-const parsePositiveIntegerSearch = (value: unknown): string | undefined => {
-  const parsed =
-    typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : Number.NaN
-  if (!Number.isInteger(parsed) || parsed < 1) {
-    return undefined
-  }
-  return String(parsed)
-}
-
-const validateDashboardSearch = (search: Record<string, unknown>): DashboardSearch => {
-  const next: DashboardSearch = { ...search }
-  const view = typeof next.view === 'string' && next.view.length > 0 ? next.view : undefined
-  const notice = typeof next.notice === 'string' && next.notice.length > 0 ? next.notice : undefined
-  const registrationMode =
-    typeof next.registrationMode === 'string' && next.registrationMode.length > 0
-      ? next.registrationMode
-      : undefined
-  const manageSchoolYears = next.manageSchoolYears === 'open' ? 'open' : undefined
-  const assignmentStatus =
-    next.assignmentStatus === 'all' ||
-    next.assignmentStatus === 'scheduled' ||
-    next.assignmentStatus === 'active' ||
-    next.assignmentStatus === 'ended' ||
-    next.assignmentStatus === 'archived'
-      ? next.assignmentStatus
-      : undefined
-  const assignmentRole =
-    next.assignmentRole === 'all' ||
-    next.assignmentRole === 'student' ||
-    next.assignmentRole === 'department_head'
-      ? next.assignmentRole
-      : undefined
-  const assignmentSchoolYearId = parsePositiveIntegerSearch(next.assignmentSchoolYearId)
-  const assignmentTemplateId = parsePositiveIntegerSearch(next.assignmentTemplateId)
-  const assignmentPage = parsePositiveIntegerSearch(next.assignmentPage)
-  const assignmentPageSize = parsePositiveIntegerSearch(next.assignmentPageSize)
-  const analysisRunPage = parsePositiveIntegerSearch(next.analysisRunPage)
-  const analysisRunPageSize = parsePositiveIntegerSearch(next.analysisRunPageSize)
-  const schoolYearStatus =
-    next.schoolYearStatus === 'all' ||
-    next.schoolYearStatus === 'active' ||
-    next.schoolYearStatus === 'inactive'
-      ? next.schoolYearStatus
-      : undefined
-  const schoolYearPage = parsePositiveIntegerSearch(next.schoolYearPage)
-  const schoolYearPageSize = parsePositiveIntegerSearch(next.schoolYearPageSize)
-  const assignmentSearch =
-    typeof next.assignmentSearch === 'string' && next.assignmentSearch.trim().length > 0
-      ? next.assignmentSearch.trim()
-      : undefined
-  const analysisRunSearch =
-    typeof next.analysisRunSearch === 'string' && next.analysisRunSearch.trim().length > 0
-      ? next.analysisRunSearch.trim()
-      : undefined
-  const analysisRunSchoolYear =
-    typeof next.analysisRunSchoolYear === 'string' && next.analysisRunSchoolYear.trim().length > 0
-      ? next.analysisRunSchoolYear.trim()
-      : undefined
-  const analysisRunSemester =
-    typeof next.analysisRunSemester === 'string' && next.analysisRunSemester.trim().length > 0
-      ? next.analysisRunSemester.trim()
-      : undefined
-  const analysisRunAssessmentPeriod =
-    next.analysisRunAssessmentPeriod === 'midterm' || next.analysisRunAssessmentPeriod === 'final'
-      ? next.analysisRunAssessmentPeriod
-      : undefined
-  const analysisRunStatus =
-    next.analysisRunStatus === 'pending' ||
-    next.analysisRunStatus === 'in_progress' ||
-    next.analysisRunStatus === 'completed' ||
-    next.analysisRunStatus === 'completed_partial' ||
-    next.analysisRunStatus === 'failed'
-      ? next.analysisRunStatus
-      : undefined
-  const schoolYearSearch =
-    typeof next.schoolYearSearch === 'string' && next.schoolYearSearch.trim().length > 0
-      ? next.schoolYearSearch.trim()
-      : undefined
-
-  if (view) {
-    next.view = view
-  } else {
-    delete next.view
-  }
-
-  if (notice) {
-    next.notice = notice
-  } else {
-    delete next.notice
-  }
-
-  if (registrationMode === 'generate') {
-    next.registrationMode = 'generate'
-  } else {
-    delete next.registrationMode
-  }
-
-  if (manageSchoolYears === 'open') {
-    next.manageSchoolYears = 'open'
-  } else {
-    delete next.manageSchoolYears
-  }
-
-  if (assignmentStatus) {
-    next.assignmentStatus = assignmentStatus
-  } else {
-    delete next.assignmentStatus
-  }
-
-  if (assignmentRole) {
-    next.assignmentRole = assignmentRole
-  } else {
-    delete next.assignmentRole
-  }
-
-  if (assignmentSchoolYearId) {
-    next.assignmentSchoolYearId = assignmentSchoolYearId
-  } else {
-    delete next.assignmentSchoolYearId
-  }
-
-  if (assignmentTemplateId) {
-    next.assignmentTemplateId = assignmentTemplateId
-  } else {
-    delete next.assignmentTemplateId
-  }
-
-  if (assignmentSearch) {
-    next.assignmentSearch = assignmentSearch
-  } else {
-    delete next.assignmentSearch
-  }
-
-  if (assignmentPage) {
-    next.assignmentPage = assignmentPage
-  } else {
-    delete next.assignmentPage
-  }
-
-  if (assignmentPageSize) {
-    next.assignmentPageSize = assignmentPageSize
-  } else {
-    delete next.assignmentPageSize
-  }
-
-  if (analysisRunSearch) {
-    next.analysisRunSearch = analysisRunSearch
-  } else {
-    delete next.analysisRunSearch
-  }
-
-  if (analysisRunSchoolYear) {
-    next.analysisRunSchoolYear = analysisRunSchoolYear
-  } else {
-    delete next.analysisRunSchoolYear
-  }
-
-  if (analysisRunSemester) {
-    next.analysisRunSemester = analysisRunSemester
-  } else {
-    delete next.analysisRunSemester
-  }
-
-  if (analysisRunAssessmentPeriod) {
-    next.analysisRunAssessmentPeriod = analysisRunAssessmentPeriod
-  } else {
-    delete next.analysisRunAssessmentPeriod
-  }
-
-  if (analysisRunStatus) {
-    next.analysisRunStatus = analysisRunStatus
-  } else {
-    delete next.analysisRunStatus
-  }
-
-  if (analysisRunPage) {
-    next.analysisRunPage = analysisRunPage
-  } else {
-    delete next.analysisRunPage
-  }
-
-  if (analysisRunPageSize) {
-    next.analysisRunPageSize = analysisRunPageSize
-  } else {
-    delete next.analysisRunPageSize
-  }
-
-  if (schoolYearStatus) {
-    next.schoolYearStatus = schoolYearStatus
-  } else {
-    delete next.schoolYearStatus
-  }
-
-  if (schoolYearSearch) {
-    next.schoolYearSearch = schoolYearSearch
-  } else {
-    delete next.schoolYearSearch
-  }
-
-  if (schoolYearPage) {
-    next.schoolYearPage = schoolYearPage
-  } else {
-    delete next.schoolYearPage
-  }
-
-  if (schoolYearPageSize) {
-    next.schoolYearPageSize = schoolYearPageSize
-  } else {
-    delete next.schoolYearPageSize
-  }
-
-  return next
+const dashboardSearchEquals = (
+  left: Record<string, unknown>,
+  right: Record<string, unknown>,
+): boolean => {
+  const leftEntries = Object.entries(left)
+    .filter(([, value]) => typeof value !== 'undefined')
+    .sort(([a], [b]) => a.localeCompare(b))
+  const rightEntries = Object.entries(right)
+    .filter(([, value]) => typeof value !== 'undefined')
+    .sort(([a], [b]) => a.localeCompare(b))
+  return JSON.stringify(leftEntries) === JSON.stringify(rightEntries)
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -430,22 +206,53 @@ const requireQueryClient = (context: RouterContext): QueryClient => {
   return context.queryClient
 }
 
-const pruneViewLocalSearch = (search: Record<string, unknown>) => {
-  const cleaned = { ...search }
-  delete cleaned.templateMode
-  delete cleaned.templateId
-  delete cleaned.templateStatus
-  delete cleaned.templateSearch
-  delete cleaned.registrationMode
-  delete cleaned.onboardingHistory
-  delete cleaned.analysisRunSearch
-  delete cleaned.analysisRunSchoolYear
-  delete cleaned.analysisRunSemester
-  delete cleaned.analysisRunAssessmentPeriod
-  delete cleaned.analysisRunStatus
-  delete cleaned.analysisRunPage
-  delete cleaned.analysisRunPageSize
-  return cleaned
+const ensureRouteSession = async (queryClient: QueryClient): Promise<SessionResponse> => {
+  const snapshot = getRouteSessionSnapshot(queryClient)
+
+  if (snapshot.promise) {
+    return snapshot.promise
+  }
+
+  if (snapshot.session && isFreshRouteSessionSnapshot(snapshot.sessionAt)) {
+    return snapshot.session
+  }
+
+  if (snapshot.unauthorizedError && isFreshRouteSessionSnapshot(snapshot.unauthorizedAt)) {
+    throw snapshot.unauthorizedError
+  }
+
+  const promise = queryClient
+    .fetchQuery({
+      ...sessionQueryOptions(),
+      staleTime: ROUTE_SESSION_STALE_TIME_MS,
+      gcTime: ROUTE_SESSION_STALE_TIME_MS,
+    })
+    .then((session) => {
+      queryClient.setQueryData(sessionQueryOptions().queryKey, session)
+      snapshot.session = session
+      snapshot.sessionAt = Date.now()
+      snapshot.unauthorizedError = null
+      snapshot.unauthorizedAt = 0
+      return session
+    })
+    .catch((error: unknown) => {
+      snapshot.session = null
+      snapshot.sessionAt = 0
+      if (error instanceof UnauthorizedError) {
+        snapshot.unauthorizedError = error
+        snapshot.unauthorizedAt = Date.now()
+      } else {
+        snapshot.unauthorizedError = null
+        snapshot.unauthorizedAt = 0
+      }
+      throw error
+    })
+    .finally(() => {
+      snapshot.promise = null
+    })
+
+  snapshot.promise = promise
+  return promise
 }
 
 // New canonical structure: /$role/dashboard
@@ -454,15 +261,30 @@ const roleRoute = new Route({
   path: '$role',
   component: () => <Outlet />,
   gcTime: 0,
-  beforeLoad: async ({ params, context }) => {
-    const queryClient = requireQueryClient(context)
-    const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
-    if (!isRoleRouteSegment(expectedSegment)) {
-      throw redirect({ to: '/', replace: true })
-    }
-    if (params.role !== expectedSegment) {
-      throw redirect({ to: dashboardRoute.to, params: { role: expectedSegment }, replace: true })
+  beforeLoad: async ({ params, context, location }) => {
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureRouteSession(queryClient)
+      const expectedSegment = ROLE_ROUTE_SEGMENTS[session.role]
+      if (!isRoleRouteSegment(expectedSegment)) {
+        throw redirect({ to: '/', replace: true })
+      }
+      if (params.role !== expectedSegment) {
+        throw redirect({ to: dashboardRoute.to, params: { role: expectedSegment }, replace: true })
+      }
+      return { session } satisfies ProtectedRouteContext
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
     }
   },
 })
@@ -476,10 +298,10 @@ const dashboardRoute = new Route({
     validateDashboardSearch(search as Record<string, unknown>),
   beforeLoad: async ({ context, location, params }) => {
     try {
-      const queryClient = requireQueryClient(context)
-      const session = await ensureSession(queryClient)
+      const session = context.session
       const allowedViews = new Set(allowedViewsForRole(session.role))
-      const currentSearch = validateDashboardSearch(searchToObject(location.search))
+      const rawSearch = searchToObject(location.search)
+      const currentSearch = validateDashboardSearch(rawSearch)
 
       const view = typeof currentSearch.view === 'string' ? currentSearch.view : undefined
       if (!view) {
@@ -501,6 +323,16 @@ const dashboardRoute = new Route({
         })
       }
 
+      if (view === 'university_setup') {
+        const cleanedSearch = pruneViewLocalSearch(currentSearch)
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: { ...cleanedSearch, view: 'university_setup_overview' },
+          replace: true,
+        })
+      }
+
       if (view !== 'registration_management' && currentSearch.registrationMode) {
         const cleanedSearch = { ...currentSearch }
         delete cleanedSearch.registrationMode
@@ -508,6 +340,16 @@ const dashboardRoute = new Route({
           to: dashboardRoute.to,
           params: { role: params.role },
           search: cleanedSearch,
+          replace: true,
+        })
+      }
+
+      const normalizedSearch = normalizeDashboardSearchForView(currentSearch, view)
+      if (!dashboardSearchEquals(rawSearch, normalizedSearch)) {
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: params.role },
+          search: normalizedSearch,
           replace: true,
         })
       }
@@ -533,6 +375,7 @@ const dashboardRoute = new Route({
       }
     } catch (error) {
       if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
         throw redirect({
           to: publicPaths.login,
           search: {
@@ -544,7 +387,7 @@ const dashboardRoute = new Route({
       throw error
     }
   },
-  loader: ({ context }) => requireQueryClient(context).ensureQueryData(sessionQueryOptions()),
+  loader: ({ context }) => context.session,
 })
 
 // Backward compatibility: redirect old paths to the new structure
@@ -553,18 +396,32 @@ const legacyDashboardRoute = new Route({
   path: '/dashboard',
   component: () => null,
   beforeLoad: async ({ context, location }) => {
-    const queryClient = requireQueryClient(context)
-    const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const seg = ROLE_ROUTE_SEGMENTS[session.role]
-    if (location.pathname === '/dashboard') {
-      const preservedSearch = location.search as Record<string, unknown>
-      throw redirect({
-        to: dashboardRoute.to,
-        params: { role: seg },
-        // preserve query string (e.g., email_change_token, view)
-        search: preservedSearch,
-        replace: true,
-      })
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureRouteSession(queryClient)
+      const seg = ROLE_ROUTE_SEGMENTS[session.role]
+      if (location.pathname === '/dashboard') {
+        const preservedSearch = location.search as Record<string, unknown>
+        throw redirect({
+          to: dashboardRoute.to,
+          params: { role: seg },
+          // preserve query string (e.g., email_change_token, view)
+          search: preservedSearch,
+          replace: true,
+        })
+      }
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
     }
   },
 })
@@ -573,11 +430,25 @@ const legacyDashboardRoleRoute = new Route({
   getParentRoute: () => legacyDashboardRoute,
   path: '$role',
   component: () => null,
-  beforeLoad: async ({ context }) => {
-    const queryClient = requireQueryClient(context)
-    const session = await queryClient.ensureQueryData(sessionQueryOptions())
-    const seg = ROLE_ROUTE_SEGMENTS[session.role]
-    throw redirect({ to: dashboardRoute.to, params: { role: seg }, replace: true })
+  beforeLoad: async ({ context, location }) => {
+    try {
+      const queryClient = requireQueryClient(context)
+      const session = await ensureRouteSession(queryClient)
+      const seg = ROLE_ROUTE_SEGMENTS[session.role]
+      throw redirect({ to: dashboardRoute.to, params: { role: seg }, replace: true })
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        markProtectedRedirectSessionFailure()
+        throw redirect({
+          to: publicPaths.login,
+          search: {
+            redirect: `${location.pathname}${location.search}`,
+          },
+          replace: true,
+        })
+      }
+      throw error
+    }
   },
 })
 

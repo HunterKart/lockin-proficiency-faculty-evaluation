@@ -10,7 +10,7 @@ from app.models.user import User
 from app.models.user_role import UserRole
 
 ROLE_PRIORITY: tuple[RoleName, ...] = (
-    RoleName.SUPER_ADMIN,
+    RoleName.PLATFORM_ADMIN,
     RoleName.UNIVERSITY_ADMIN,
     RoleName.DEPARTMENT_HEAD,
     RoleName.FACULTY,
@@ -25,7 +25,7 @@ STANDARD_ROLES: set[RoleName] = {
 
 ELEVATED_ROLES: set[RoleName] = {
     RoleName.UNIVERSITY_ADMIN,
-    RoleName.SUPER_ADMIN,
+    RoleName.PLATFORM_ADMIN,
 }
 
 ROLE_REDIRECT_PATHS: dict[RoleName, str] = {
@@ -33,7 +33,7 @@ ROLE_REDIRECT_PATHS: dict[RoleName, str] = {
     RoleName.FACULTY: '/dashboard/faculty',
     RoleName.DEPARTMENT_HEAD: '/dashboard/department-head',
     RoleName.UNIVERSITY_ADMIN: '/dashboard/university-admin',
-    RoleName.SUPER_ADMIN: '/dashboard/super-admin',
+    RoleName.PLATFORM_ADMIN: '/dashboard/super-admin',
 }
 
 
@@ -53,7 +53,7 @@ def has_any_role(user: User, roles: Iterable[RoleName | str]) -> bool:
 def is_elevated_role(user: User) -> bool:
     """Return True if the user holds an elevated administrative role."""
 
-    return has_any_role(user, {RoleName.UNIVERSITY_ADMIN, RoleName.SUPER_ADMIN})
+    return has_any_role(user, {RoleName.UNIVERSITY_ADMIN, RoleName.PLATFORM_ADMIN})
 
 
 def is_same_tenant(user: User, tenant_id: int) -> bool:

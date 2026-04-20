@@ -27,7 +27,10 @@ from app.models.evaluations import (
 from app.models.major_department import MajorDepartment
 from app.models.university import University
 from app.models.user import User
-from app.schemas.evaluations.execution import EvaluationDraftUpsertRequest, EvaluationSubmitRequest
+from app.schemas.evaluations.execution import (
+    EvaluationDraftUpsertRequest,
+    EvaluationSubmitRequest,
+)
 from app.services.evaluations.assignments import normalize_assignment_record_datetime
 from app.services.evaluations.execution import (
     EvaluationConflictError,
@@ -511,7 +514,13 @@ async def test_list_pending_student_includes_offering_context_and_school_year(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -541,7 +550,13 @@ async def test_list_pending_excludes_tasks_for_ended_periods(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -567,7 +582,13 @@ async def test_list_pending_excludes_tasks_outside_the_live_window(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -593,7 +614,13 @@ async def test_list_pending_excludes_past_due_tasks(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -617,7 +644,13 @@ async def test_overview_returns_active_recently_ended_and_next_three_upcoming_pe
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, _question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        _question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -717,7 +750,13 @@ async def test_submit_rejects_short_open_ended_response(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -747,7 +786,13 @@ async def test_submit_returns_warn_for_fast_completion_and_requires_confirmation
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -832,7 +877,13 @@ async def test_submit_skips_fast_completion_when_started_at_is_unavailable(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -869,7 +920,13 @@ async def test_submit_normalizes_naive_started_at_before_detecting_nudges(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -935,7 +992,13 @@ async def test_submit_leaves_nudges_null_for_balanced_submission(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -977,7 +1040,13 @@ async def test_submit_does_not_warn_when_completion_time_reaches_30_seconds(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1022,7 +1091,13 @@ async def test_submit_warns_for_fast_completion_and_straight_lining_together(
         template=template,
         criterion_question_counts=[2, 2, 2, 2, 2],
     )
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1073,7 +1148,10 @@ async def test_submit_warns_for_fast_completion_and_straight_lining_together(
     submission = await db_session.get(EvaluationSubmission, result.submission_id)
     assert submission is not None
     assert submission.nudges_triggered is not None
-    assert submission.nudges_triggered['codes'] == ['fast_completion', 'identical_ratings']
+    assert submission.nudges_triggered['codes'] == [
+        'fast_completion',
+        'identical_ratings',
+    ]
     assert submission.validation_summary is not None
     assert submission.validation_summary['total_score'] == 4
 
@@ -1091,7 +1169,13 @@ async def test_submit_warns_for_uniform_likert_answers_on_small_template(
         template=template,
         criterion_question_counts=[2, 2],
     )
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1161,7 +1245,13 @@ async def test_submit_persists_repetitive_rating_nudge_for_two_uniform_sections_
         template=template,
         criterion_question_counts=[3, 3],
     )
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1226,7 +1316,13 @@ async def test_submit_warns_for_low_information_and_duplicate_response(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1305,7 +1401,13 @@ async def test_submit_warn_only_rules_do_not_escalate_to_block_at_high_score(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1437,7 +1539,13 @@ async def test_submit_handles_invalid_open_ended_responses_and_persists_draft_va
     expected_issue_code: str,
     expected_outcome: str,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1483,7 +1591,13 @@ async def test_submit_requires_exact_warning_acknowledgement_codes(
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1637,7 +1751,13 @@ async def test_submit_does_not_warn_low_information_for_meaningful_stopword_repe
     user_factory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1671,7 +1791,13 @@ async def test_history_uses_task_owned_identity_instead_of_denormalized_submissi
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, _question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        _question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1722,7 +1848,13 @@ async def test_save_draft_rejects_inconsistent_identity_key(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,
@@ -1750,7 +1882,13 @@ async def test_save_draft_allows_short_open_ended_response(
     evaluation_template_factory,
     user_factory,
 ) -> None:
-    service, university_id, student, task, question_ids = await _seed_student_execution_task(
+    (
+        service,
+        university_id,
+        student,
+        task,
+        question_ids,
+    ) = await _seed_student_execution_task(
         db_session,
         evaluation_template_factory=evaluation_template_factory,
         user_factory=user_factory,

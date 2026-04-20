@@ -163,11 +163,18 @@ class Subject(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by_user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
 
     offerings: Mapped[list[SubjectOffering]] = relationship(
         back_populates='subject',
         cascade='all, delete-orphan',
     )
+    archived_by_user: Mapped[User | None] = relationship('User', foreign_keys=[archived_by_user_id])
 
 
 class SubjectOffering(Base):
@@ -177,6 +184,12 @@ class SubjectOffering(Base):
             'university_id',
             'edp_code',
             name='uq_subject_offerings_university_edp_code',
+        ),
+        UniqueConstraint(
+            'university_id',
+            'school_term_id',
+            'historical_edp_code',
+            name='uq_subject_offerings_university_term_hist_edp',
         ),
         Index(
             'ix_subject_offerings_assignment_lookup',
@@ -188,6 +201,12 @@ class SubjectOffering(Base):
             'ix_subject_offerings_faculty_term',
             'faculty_id',
             'school_term_id',
+        ),
+        Index(
+            'ix_subject_offerings_university_term_hist_edp',
+            'university_id',
+            'school_term_id',
+            'historical_edp_code',
         ),
     )
 
@@ -217,6 +236,7 @@ class SubjectOffering(Base):
         nullable=True,
     )
     edp_code: Mapped[str] = mapped_column(String(50), nullable=False)
+    historical_edp_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     subject_type: Mapped[SubjectType] = mapped_column(
         SAEnum(
             SubjectType,
@@ -240,9 +260,16 @@ class SubjectOffering(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by_user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
 
     subject: Mapped[Subject] = relationship(back_populates='offerings')
-    faculty: Mapped[User] = relationship('User')
+    faculty: Mapped[User] = relationship('User', foreign_keys=[faculty_id])
+    archived_by_user: Mapped[User | None] = relationship('User', foreign_keys=[archived_by_user_id])
     school_term: Mapped[SchoolTerm] = relationship(back_populates='subject_offerings')
     modality: Mapped[Modality | None] = relationship(back_populates='subject_offerings')
     enrollments: Mapped[list[Enrollment]] = relationship(
@@ -306,8 +333,15 @@ class Enrollment(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by_user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
 
-    student: Mapped[User] = relationship('User')
+    student: Mapped[User] = relationship('User', foreign_keys=[student_id])
+    archived_by_user: Mapped[User | None] = relationship('User', foreign_keys=[archived_by_user_id])
     subject_offering: Mapped[SubjectOffering] = relationship(back_populates='enrollments')
 
 

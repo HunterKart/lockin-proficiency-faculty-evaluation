@@ -76,6 +76,7 @@ describe('role-menu', () => {
     expect(menu.sections[0]?.items[3]).toEqual({
       label: 'University Setup',
       children: [
+        { label: 'Overview', view: 'university_setup_overview' },
         { label: 'Departments & Programs', view: 'university_setup_departments_programs' },
         { label: 'Users', view: 'university_setup_users' },
         { label: 'Subjects', view: 'university_setup_subjects' },
@@ -90,14 +91,16 @@ describe('role-menu', () => {
     expect(allowedViews).toContain('analysis_runs')
     expect(allowedViews).toContain('faculty_directory')
     expect(allowedViews).toContain('reports_center')
+    expect(allowedViews).toContain('university_setup_overview')
     expect(allowedViews).toContain('university_setup_enrollments')
+    expect(allowedViews).not.toContain('university_setup')
     expect(allowedViews).not.toContain('ai_suggestions')
     expect(allowedViews).not.toContain('flagged_evaluations')
     expect(allowedViews).not.toContain('performance_trends')
   })
 
-  it('keeps super admin navigation flat with registration and directory modules only', () => {
-    const menu = getMenuForRole('super_admin')
+  it('keeps platform admin navigation flat with registration and directory modules only', () => {
+    const menu = getMenuForRole('platform_admin')
 
     expect(menu.sections[0]?.items).toEqual([
       { label: 'Dashboard', view: 'home' },
@@ -105,7 +108,7 @@ describe('role-menu', () => {
       { label: 'University Directory', view: 'university_directory' },
     ])
 
-    expect(allowedViewsForRole('super_admin')).toEqual([
+    expect(allowedViewsForRole('platform_admin')).toEqual([
       'home',
       'university_registration_requests',
       'university_directory',

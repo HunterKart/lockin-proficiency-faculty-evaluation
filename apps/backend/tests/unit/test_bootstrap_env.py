@@ -83,6 +83,14 @@ def test_backend_overrides_fill_missing_keys_with_environment_specific_values(
     db_host: str,
     redis_host: str,
 ) -> None:
+    stack_credentials = {
+        'MYSQL_ROOT_PASSWORD': 'root-secret',
+        'MYSQL_DATABASE': 'proficiency_database',
+        'MYSQL_USER': 'proficiency',
+        'MYSQL_PASSWORD': 'db-secret',
+        'REDIS_PASSWORD': 'redis-secret',
+        'REDIS_DB': '0',
+    }
     example = (
         'DATABASE_URL=mysql+aiomysql://proficiency:proficiency@db:3306/app?charset=utf8mb4\n'
         'ALEMBIC_DATABASE_URL=mysql+pymysql://proficiency:proficiency@db:3306/app?charset=utf8mb4\n'
@@ -100,6 +108,7 @@ def test_backend_overrides_fill_missing_keys_with_environment_specific_values(
         db_host=db_host,
         redis_host=redis_host,
         secret_key=secret,
+        stack_credentials=stack_credentials,
     )
     updated, inserted = bootstrap_env.sync_missing_keys_in_example_order(
         target,
@@ -118,9 +127,9 @@ def test_backend_overrides_fill_missing_keys_with_environment_specific_values(
     assert f'@{db_host}:3306' in updated
     assert f'REDIS_HOST={redis_host}\n' in updated
     expected_redis_url = (
-        f'REDIS_URL=redis://:{bootstrap_env.FIXED_REDIS_PASSWORD}@{redis_host}:6379/0\n'
+        f'REDIS_URL=redis://:{stack_credentials["REDIS_PASSWORD"]}@{redis_host}:6379/0\n'
     )
     assert expected_redis_url in updated
-    assert f'REDIS_PASSWORD={bootstrap_env.FIXED_REDIS_PASSWORD}\n' in updated
+    assert f'REDIS_PASSWORD={stack_credentials["REDIS_PASSWORD"]}\n' in updated
     assert f'SECRET_KEY={secret}\n' in updated
     assert updated.endswith('LOG_LEVEL=DEBUG\n')

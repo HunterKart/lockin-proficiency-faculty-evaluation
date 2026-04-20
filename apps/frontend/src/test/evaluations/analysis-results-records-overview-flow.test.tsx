@@ -43,7 +43,7 @@ describe('evaluation results records and overview flow', () => {
     await user.click(screen.getAllByRole('button', { name: /View details for/i })[0])
 
     await waitFor(() => {
-      expect(overviewRequests.at(-1)).toContain('period_id=300')
+      expect(overviewRequests.at(-1)).toContain('timeframe_id=300')
     })
 
     await user.click(screen.getByRole('button', { name: 'Back to Evaluation Results' }))
@@ -206,7 +206,7 @@ describe('evaluation results records and overview flow', () => {
 
     await waitFor(() => {
       const request = overviewRequests.at(-1) ?? ''
-      expect(request).toContain('period_id=300')
+      expect(request).toContain('timeframe_id=300')
       expect(request).toContain('scope=department')
       expect(request).toContain('department_id=12')
     })
@@ -267,7 +267,7 @@ describe('evaluation results records and overview flow', () => {
 
     await waitFor(() => {
       const request = templateDetailRequests.at(-1) ?? ''
-      expect(request).toContain('period_id=300')
+      expect(request).toContain('timeframe_id=300')
       expect(request).toContain('scope=department')
       expect(request).toContain('department_id=12')
     })

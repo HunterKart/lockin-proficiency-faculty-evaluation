@@ -26,8 +26,14 @@ type AcademicTermsResponse = {
   data: SchoolYearOption[]
 }
 
-export async function fetchAcademicTerms(): Promise<SchoolYearOption[]> {
-  const response = await apiClient.get<AcademicTermsResponse>('/api/v1/academic/terms')
+export async function fetchAcademicTerms(
+  params: {
+    includeInactive?: boolean
+  } = {},
+): Promise<SchoolYearOption[]> {
+  const response = await apiClient.get<AcademicTermsResponse>('/api/v1/academic/terms', {
+    params: params.includeInactive ? { include_inactive: 'true' } : undefined,
+  })
   return response.data.data
 }
 

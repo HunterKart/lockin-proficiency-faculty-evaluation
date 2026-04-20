@@ -1,4 +1,9 @@
 import { apiClient } from '@/api/client'
+import type {
+  UniversitySetupImportDiscardResponse,
+  UniversitySetupImportStatus,
+  UniversitySetupPagination,
+} from '@/api/university-admin/university-setup-imports'
 
 export type UniversitySetupSubject = {
   id: number
@@ -8,6 +13,7 @@ export type UniversitySetupSubject = {
 
 export type UniversitySetupSubjectsResponse = {
   subjects: UniversitySetupSubject[]
+  pagination: UniversitySetupPagination
 }
 
 export type UniversitySetupSubjectsImportRow = {
@@ -30,19 +36,9 @@ export type UniversitySetupSubjectsImportDuplicateMatch = {
   existingDescriptiveTitle: string | null
 }
 
-export type UniversitySetupSubjectsImportAnalyzeResponse = {
-  rowsDetected: number
-  validRows: number
-  warningCount: number
-  errorCount: number
-  globalErrors: string[]
-  rows: UniversitySetupSubjectsImportRowPreview[]
-  duplicateMatches: UniversitySetupSubjectsImportDuplicateMatch[]
-}
-
 export type UniversitySetupSubjectsImportApplyPayload = {
+  sessionId: number
   duplicateMode: 'replace' | 'skip'
-  rows: UniversitySetupSubjectsImportRow[]
 }
 
 export type UniversitySetupSubjectsImportApplyResponse = {
@@ -55,14 +51,54 @@ export type UniversitySetupSubjectsImportApplyResponse = {
   subjectsSkipped: number
 }
 
+export type UniversitySetupSubjectsImportSession = {
+  sessionId: number
+  status: UniversitySetupImportStatus
+  sourceFilename: string
+  rowsDetected: number
+  validRows: number
+  warningCount: number
+  errorCount: number
+  globalErrors: string[]
+  lastErrorCode: string | null
+  lastErrorMessage: string | null
+  hasStagedRows: boolean
+  createdAt: string
+  updatedAt: string
+  completedAt: string | null
+  expiresAt: string
+  duplicateMatches: UniversitySetupSubjectsImportDuplicateMatch[]
+  result: UniversitySetupSubjectsImportApplyResponse | null
+}
+
+export type UniversitySetupSubjectsImportSessionLookupResponse = {
+  session: UniversitySetupSubjectsImportSession | null
+}
+
+export type UniversitySetupSubjectsImportRowsResponse = {
+  rows: UniversitySetupSubjectsImportRowPreview[]
+  pagination: UniversitySetupPagination
+}
+
 export type UniversitySetupSubjectPayload = {
   courseCode: string
   descriptiveTitle?: string | null
 }
 
-export async function listUniversitySetupSubjects(): Promise<UniversitySetupSubjectsResponse> {
+export async function listUniversitySetupSubjects(params?: {
+  q?: string
+  page?: number
+  pageSize?: number
+}): Promise<UniversitySetupSubjectsResponse> {
   const response = await apiClient.get<UniversitySetupSubjectsResponse>(
     '/api/v1/university-admin/university-setup/subjects',
+    {
+      params: {
+        q: params?.q ?? '',
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 25,
+      },
+    },
   )
   return response.data
 }
@@ -79,10 +115,10 @@ export async function createUniversitySetupSubject(
 
 export async function analyzeUniversitySetupSubjectsImport(
   file: File,
-): Promise<UniversitySetupSubjectsImportAnalyzeResponse> {
+): Promise<UniversitySetupSubjectsImportSession> {
   const formData = new FormData()
   formData.append('file', file)
-  const response = await apiClient.post<UniversitySetupSubjectsImportAnalyzeResponse>(
+  const response = await apiClient.post<UniversitySetupSubjectsImportSession>(
     '/api/v1/university-admin/university-setup/subjects/import/analyze',
     formData,
     { headers: { 'Content-Type': 'multipart/form-data' } },
@@ -92,10 +128,54 @@ export async function analyzeUniversitySetupSubjectsImport(
 
 export async function applyUniversitySetupSubjectsImport(
   payload: UniversitySetupSubjectsImportApplyPayload,
-): Promise<UniversitySetupSubjectsImportApplyResponse> {
-  const response = await apiClient.post<UniversitySetupSubjectsImportApplyResponse>(
+): Promise<UniversitySetupSubjectsImportSession> {
+  const response = await apiClient.post<UniversitySetupSubjectsImportSession>(
     '/api/v1/university-admin/university-setup/subjects/import/apply',
     payload,
+  )
+  return response.data
+}
+
+export async function getActiveUniversitySetupSubjectsImportSession(): Promise<UniversitySetupSubjectsImportSession | null> {
+  const response = await apiClient.get<UniversitySetupSubjectsImportSessionLookupResponse>(
+    '/api/v1/university-admin/university-setup/subjects/import/sessions/active',
+  )
+  return response.data.session
+}
+
+export async function getUniversitySetupSubjectsImportSession(
+  sessionId: number,
+): Promise<UniversitySetupSubjectsImportSession> {
+  const response = await apiClient.get<UniversitySetupSubjectsImportSession>(
+    `/api/v1/university-admin/university-setup/subjects/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function discardUniversitySetupSubjectsImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
+    `/api/v1/university-admin/university-setup/subjects/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function listUniversitySetupSubjectsImportRows(params: {
+  sessionId: number
+  page: number
+  pageSize: number
+  status: 'all' | 'valid' | 'warning' | 'error' | 'issue'
+}): Promise<UniversitySetupSubjectsImportRowsResponse> {
+  const response = await apiClient.get<UniversitySetupSubjectsImportRowsResponse>(
+    `/api/v1/university-admin/university-setup/subjects/import/sessions/${params.sessionId}/rows`,
+    {
+      params: {
+        page: params.page,
+        pageSize: params.pageSize,
+        status: params.status,
+      },
+    },
   )
   return response.data
 }

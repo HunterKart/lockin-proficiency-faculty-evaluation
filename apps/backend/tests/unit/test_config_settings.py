@@ -5,33 +5,9 @@ from app.core.config import Settings
 from pydantic_settings import SettingsError
 
 
-def test_settings_reads_gemini_api_key_from_current_name(monkeypatch) -> None:
-    monkeypatch.setenv('GEMINI_API_KEY', 'current-key')
-    monkeypatch.delenv('GOOGLE_GENAI_API_KEY', raising=False)
-
-    settings = Settings(_env_file=None)
-
-    assert settings.gemini_api_key == 'current-key'
-
-
-def test_settings_reads_gemini_api_key_from_legacy_name(monkeypatch) -> None:
-    monkeypatch.delenv('GEMINI_API_KEY', raising=False)
-    monkeypatch.setenv('GOOGLE_GENAI_API_KEY', 'legacy-key')
-
-    settings = Settings(_env_file=None)
-
-    assert settings.gemini_api_key == 'legacy-key'
-
-
-def test_settings_reads_sentiment_gemini_key_pool_from_json_array(monkeypatch) -> None:
-    monkeypatch.setenv('GEMINI_API_KEYS_SENTIMENT', '["key-1", "key-2", "key-3"]')
-
-    settings = Settings(_env_file=None)
-
-    assert settings.gemini_api_keys_sentiment == ['key-1', 'key-2', 'key-3']
-
-
-def test_settings_reads_ai_suggestions_gemini_key_pool_from_json_array(monkeypatch) -> None:
+def test_settings_reads_ai_suggestions_gemini_key_pool_from_json_array(
+    monkeypatch,
+) -> None:
     monkeypatch.setenv('GEMINI_API_KEYS_AI_SUGGESTIONS', '["key-a", "key-b", "key-c"]')
 
     settings = Settings(_env_file=None)
@@ -40,11 +16,11 @@ def test_settings_reads_ai_suggestions_gemini_key_pool_from_json_array(monkeypat
 
 
 def test_settings_rejects_invalid_json_gemini_key_pool(monkeypatch) -> None:
-    monkeypatch.setenv('GEMINI_API_KEYS_SENTIMENT', '["key-1",]')
+    monkeypatch.setenv('GEMINI_API_KEYS_AI_SUGGESTIONS', '["key-1",]')
 
     with pytest.raises(
         SettingsError,
-        match='error parsing value for field "gemini_api_keys_sentiment"',
+        match='error parsing value for field "gemini_api_keys_ai_suggestions"',
     ):
         Settings(_env_file=None)
 
@@ -59,7 +35,9 @@ def test_settings_reads_mail_transport_flags(monkeypatch) -> None:
     assert settings.validate_certs is False
 
 
-def test_settings_rejects_placeholder_secret_in_production_like_environment(monkeypatch) -> None:
+def test_settings_rejects_placeholder_secret_in_production_like_environment(
+    monkeypatch,
+) -> None:
     monkeypatch.setenv('ENVIRONMENT', 'production')
     monkeypatch.setenv('SECRET_KEY', 'change-me-locally')
 
@@ -104,6 +82,11 @@ def test_settings_exposes_analysis_pipeline_foundation_defaults(monkeypatch) -> 
     monkeypatch.delenv('REDIS_URL', raising=False)
     settings = Settings(_env_file=None)
 
+    assert settings.db_pool_pre_ping is True
+    assert settings.db_pool_recycle_seconds == 3600
+    assert settings.db_pool_size == 10
+    assert settings.db_pool_max_overflow == 20
+    assert settings.db_pool_timeout_seconds == 30
     assert settings.rq_worker_redis_url is None
     assert settings.rq_worker_redis_dsn == 'redis://localhost:6379/0'
     assert settings.rq_worker_socket_timeout_seconds == 900
@@ -114,6 +97,7 @@ def test_settings_exposes_analysis_pipeline_foundation_defaults(monkeypatch) -> 
     assert settings.analysis_pipeline_ml_queue_name == 'analysis-ml'
     assert settings.analysis_pipeline_batch_size == 100
     assert settings.analysis_pipeline_retry_limit == 3
+    assert settings.analysis_pipeline_job_timeout_seconds == 1800
     assert settings.analysis_pipeline_ml_job_timeout_seconds == 600
     assert settings.analysis_pipeline_primary_confidence_threshold == pytest.approx(0.55)
     assert (
@@ -121,12 +105,6 @@ def test_settings_exposes_analysis_pipeline_foundation_defaults(monkeypatch) -> 
         == 'hunterkart-proficiency-xlm-roberta-sentiment-analysis'
     )
     assert settings.analysis_pipeline_model_root == 'models/sentiment/releases'
-    assert settings.analysis_pipeline_gemini_enabled is False
-    assert settings.analysis_pipeline_gemini_model == 'gemini-2.5-flash-lite'
-    assert (
-        settings.analysis_pipeline_keybert_model_name
-        == 'sentence-transformers/paraphrase-xlm-r-multilingual-v1'
-    )
     assert settings.analysis_pipeline_keyphrase_top_k == 5
     assert settings.analysis_pipeline_spacy_model_name == 'en_core_web_sm'
     assert settings.analysis_pipeline_reconciliation_enabled is False
@@ -151,6 +129,11 @@ def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_indepen
         ('ANALYSIS_PIPELINE_BATCH_SIZE', '9', 'greater than or equal to 10'),
         ('ANALYSIS_PIPELINE_BATCH_SIZE', '501', 'less than or equal to 500'),
         ('ANALYSIS_PIPELINE_RETRY_LIMIT', '-1', 'greater than or equal to 0'),
+        (
+            'ANALYSIS_PIPELINE_JOB_TIMEOUT_SECONDS',
+            '119',
+            'greater than or equal to 120',
+        ),
         (
             'ANALYSIS_PIPELINE_ML_JOB_TIMEOUT_SECONDS',
             '119',
@@ -189,6 +172,26 @@ def test_settings_keep_analysis_and_evaluation_low_confidence_thresholds_indepen
         ),
         (
             'RQ_WORKER_HEALTH_CHECK_INTERVAL_SECONDS',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'DB_POOL_RECYCLE_SECONDS',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'DB_POOL_SIZE',
+            '0',
+            'greater than or equal to 1',
+        ),
+        (
+            'DB_POOL_MAX_OVERFLOW',
+            '-1',
+            'greater than or equal to 0',
+        ),
+        (
+            'DB_POOL_TIMEOUT_SECONDS',
             '0',
             'greater than or equal to 1',
         ),

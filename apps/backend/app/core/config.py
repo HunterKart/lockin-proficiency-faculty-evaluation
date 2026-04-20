@@ -5,7 +5,7 @@ from datetime import datetime, time
 from functools import lru_cache
 from typing import Annotated, Any
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     alembic_database_url: str = (
         'mysql+pymysql://user:pass@localhost:3306/proficiency_database?charset=utf8mb4'
     )
+    db_pool_pre_ping: bool = True
+    db_pool_recycle_seconds: int = Field(default=3600, ge=1)
+    db_pool_size: int = Field(default=10, ge=1)
+    db_pool_max_overflow: int = Field(default=20, ge=0)
+    db_pool_timeout_seconds: int = Field(default=30, ge=1)
 
     redis_host: str = 'localhost'
     redis_port: int = 6379
@@ -49,6 +54,7 @@ class Settings(BaseSettings):
     auth_login_rate_limit: str = '10/minute'
     auth_forgot_password_rate_limit: str = '5/minute'
     auth_pin_verify_rate_limit: str = '10/minute'
+    ai_suggestions_generate_rate_limit: str = '5/minute'
     manual_signup_ticket_ttl_seconds: int = 15 * 60
     manual_signup_pending_cookie_ttl_seconds: int = 60 * 60
     manual_signup_otp_ttl_seconds: int = 5 * 60
@@ -163,6 +169,14 @@ class Settings(BaseSettings):
     email_queue_failure_ttl_seconds: int = 7 * 24 * 60 * 60
     email_queue_retry_max: int = 3
     email_queue_retry_intervals_seconds: list[int] = Field(default_factory=lambda: [10, 30, 60])
+    university_setup_import_queue_name: str = 'imports'
+    university_setup_import_job_timeout_seconds: int = Field(default=30 * 60, ge=60)
+    university_setup_import_result_ttl_seconds: int = Field(default=60 * 60, ge=60)
+    university_setup_import_failure_ttl_seconds: int = Field(default=7 * 24 * 60 * 60, ge=60)
+    university_setup_import_staging_ttl_seconds: int = Field(default=24 * 60 * 60, ge=60)
+    university_setup_import_batch_size: int = Field(default=500, ge=50, le=2000)
+    university_setup_import_staging_dir: str = 'var/university_setup_imports'
+    university_setup_readiness_cache_ttl_seconds: int = Field(default=30, ge=5, le=300)
 
     evaluation_max_template_overlap: int = 3
     evaluation_template_lock_min_evaluators: int = 5
@@ -172,6 +186,7 @@ class Settings(BaseSettings):
     analysis_pipeline_ml_queue_name: str = 'analysis-ml'
     analysis_pipeline_batch_size: int = Field(default=100, ge=10, le=500)
     analysis_pipeline_retry_limit: int = Field(default=3, ge=0)
+    analysis_pipeline_job_timeout_seconds: int = Field(default=1800, ge=120)
     analysis_pipeline_ml_job_timeout_seconds: int = Field(default=600, ge=120, le=1800)
     # This threshold is analysis-pipeline-specific and must remain distinct from the
     # existing evaluation_low_confidence_threshold submission heuristic.
@@ -180,13 +195,6 @@ class Settings(BaseSettings):
         'hunterkart-proficiency-xlm-roberta-sentiment-analysis'
     )
     analysis_pipeline_model_root: str = 'models/sentiment/releases'
-    analysis_pipeline_gemini_enabled: bool = False
-    analysis_pipeline_gemini_model: str = 'gemini-2.5-flash-lite'
-    # Keyphrase runtime assets are bootstrap-cached locally. Runtime code must reuse the
-    # local Hugging Face cache and fail fast when KeyBERT or spaCy assets are unavailable.
-    analysis_pipeline_keybert_model_name: str = (
-        'sentence-transformers/paraphrase-xlm-r-multilingual-v1'
-    )
     analysis_pipeline_keyphrase_top_k: int = Field(default=5, ge=1)
     analysis_pipeline_spacy_model_name: str = 'en_core_web_sm'
     analysis_pipeline_reconciliation_enabled: bool = False
@@ -273,11 +281,6 @@ class Settings(BaseSettings):
         'You have been invited! Activate your University Admin Account.'
     )
 
-    gemini_api_key: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices('GEMINI_API_KEY', 'GOOGLE_GENAI_API_KEY'),
-    )
-    gemini_api_keys_sentiment: Annotated[list[str], NoDecode()] = Field(default_factory=list)
     gemini_api_keys_ai_suggestions: Annotated[list[str], NoDecode()] = Field(default_factory=list)
     gemini_default_model: str | None = 'gemini-2.5-flash-lite'
     environment: str = 'development'
@@ -289,8 +292,18 @@ class Settings(BaseSettings):
     @model_validator(mode='after')
     def validate_secret_key(self) -> Settings:
         environment = self.environment.strip().lower()
-        production_like = environment not in {'', 'development', 'dev', 'local', 'test', 'testing'}
-        weak_secret = self.secret_key.strip().lower() in {'change-me', 'change-me-locally'}
+        production_like = environment not in {
+            '',
+            'development',
+            'dev',
+            'local',
+            'test',
+            'testing',
+        }
+        weak_secret = self.secret_key.strip().lower() in {
+            'change-me',
+            'change-me-locally',
+        }
         if production_like and weak_secret:
             raise ValueError('SECRET_KEY must be changed in non-local environments.')
         return self
@@ -346,7 +359,6 @@ class Settings(BaseSettings):
         raise TypeError('auth_forgot_ip_allowlist must be string or list-like')
 
     @field_validator(
-        'gemini_api_keys_sentiment',
         'gemini_api_keys_ai_suggestions',
         mode='before',
     )
@@ -388,9 +400,9 @@ class Settings(BaseSettings):
         'analysis_pipeline_ml_queue_name',
         'analysis_pipeline_model_release_name',
         'analysis_pipeline_model_root',
-        'analysis_pipeline_gemini_model',
-        'analysis_pipeline_keybert_model_name',
         'analysis_pipeline_spacy_model_name',
+        'university_setup_import_queue_name',
+        'university_setup_import_staging_dir',
     )
     @classmethod
     def validate_non_empty_analysis_strings(cls, value: str) -> str:

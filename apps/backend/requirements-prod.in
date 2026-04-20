@@ -43,27 +43,13 @@ pandas
 python-multipart
 
 ### Local AI/ML & NLP (Sentiment Analysis and Keyword Extraction)
+--extra-index-url https://download.pytorch.org/whl/cpu
 transformers
 sentencepiece
-sentence-transformers
-keybert
 spacy
 en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl#sha256=1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85
-torch
+torch==2.9.0+cpu
 numpy
-
-### ONNX export & optimization (to ensure CPU Support and Performance/Resource Constraints)
-onnx
-onnxruntime
-onnxruntime-tools
-optimum[onnxruntime]
-
-### Fine-tuning
-datasets
-accelerate
-evaluate
-peft
-tensorboard
 
 ### External AI/ML (AI Suggestion Feature)
 google-genai==1.70.0

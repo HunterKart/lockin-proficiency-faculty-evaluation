@@ -43,16 +43,32 @@ def _create_pre_0036_schema(engine: sa.Engine) -> None:
 
     sa.Table('universities', metadata, sa.Column('id', sa.Integer(), primary_key=True))
     sa.Table('users', metadata, sa.Column('id', sa.Integer(), primary_key=True))
-    sa.Table('evaluation_templates', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
+    sa.Table(
+        'evaluation_templates',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
     sa.Table(
         'evaluation_template_versions',
         metadata,
         sa.Column('id', sa.BigInteger(), primary_key=True),
     )
-    sa.Table('evaluation_periods', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
+    sa.Table(
+        'evaluation_periods',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
     sa.Table('subjects', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
-    sa.Table('subject_offerings', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
-    sa.Table('template_questions', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
+    sa.Table(
+        'subject_offerings',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
+    sa.Table(
+        'template_questions',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
     sa.Table(
         'evaluation_submissions',
         metadata,
@@ -91,7 +107,9 @@ def test_historical_evaluation_model_types_match_fk_targets() -> None:
         assert type(column.type) is expected_type
 
 
-def test_historical_evaluation_migration_declares_matching_column_types(monkeypatch) -> None:
+def test_historical_evaluation_migration_declares_matching_column_types(
+    monkeypatch,
+) -> None:
     migration = import_module('apps.backend.alembic.versions.0036_historical_evaluations')
     engine = sa.create_engine('sqlite://')
 

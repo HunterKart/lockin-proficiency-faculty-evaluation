@@ -1,6 +1,6 @@
 """Authentication endpoints package."""
 
-# Contract reference: specs/003-tenant-auth-rbac/contracts/openapi.yaml
+# Contract reference lived in the archived tenant-auth planning package.
 
 from fastapi import APIRouter
 

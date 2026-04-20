@@ -81,7 +81,9 @@ def _parse_bool(value: str, *, field: str) -> bool:
     )
 
 
-async def _consume_attachments(files: Sequence[UploadFile] | None) -> list[IntakeAttachment]:
+async def _consume_attachments(
+    files: Sequence[UploadFile] | None,
+) -> list[IntakeAttachment]:
     attachments: list[IntakeAttachment] = []
     if not files:
         return attachments

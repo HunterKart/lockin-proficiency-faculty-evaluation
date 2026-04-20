@@ -14,24 +14,24 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.orm import Session
 
-revision = '0027_manual_signup_seed'
-down_revision = '0026_manual_signup_tables'
+revision = "0027_manual_signup_seed"
+down_revision = "0026_manual_signup_tables"
 branch_labels = None
 depends_on = None
 
 UNIVERSITY_ID: Final[int] = 1
-UNIVERSITY_ACRONYM: Final[str] = 'UCLM'
+UNIVERSITY_ACRONYM: Final[str] = "UCLM"
 
-DEPARTMENT_NAME: Final[str] = 'College of Computer Studies'
-DEPARTMENT_SHORT_NAME: Final[str] = 'CCS'
+DEPARTMENT_NAME: Final[str] = "College of Computer Studies"
+DEPARTMENT_SHORT_NAME: Final[str] = "CCS"
 
-PROGRAM_NAME: Final[str] = 'Bachelor of Science in Information Technology'
-PROGRAM_CODE: Final[str] = 'BSIT'
+PROGRAM_NAME: Final[str] = "Bachelor of Science in Information Technology"
+PROGRAM_CODE: Final[str] = "BSIT"
 
 ROLE_CODES: Final[dict[str, str]] = {
-    'student': 'UCLM-STU-0001',
-    'faculty': 'UCLM-FAC-0001',
-    'department_head': 'UCLM-DH-0001',
+    "student": "UCLM-STU-0001",
+    "faculty": "UCLM-FAC-0001",
+    "department_head": "UCLM-DH-0001",
 }
 
 
@@ -40,11 +40,13 @@ def upgrade() -> None:
     session = Session(bind=bind)
     try:
         metadata = sa.MetaData()
-        universities = sa.Table('universities', metadata, autoload_with=bind)
-        roles = sa.Table('roles', metadata, autoload_with=bind)
-        departments = sa.Table('departments', metadata, autoload_with=bind)
-        programs = sa.Table('programs', metadata, autoload_with=bind)
-        registration_codes = sa.Table('registration_codes', metadata, autoload_with=bind)
+        universities = sa.Table("universities", metadata, autoload_with=bind)
+        roles = sa.Table("roles", metadata, autoload_with=bind)
+        departments = sa.Table("departments", metadata, autoload_with=bind)
+        programs = sa.Table("programs", metadata, autoload_with=bind)
+        registration_codes = sa.Table(
+            "registration_codes", metadata, autoload_with=bind
+        )
 
         university_id = _locate_university_id(session, universities)
         department_id = _ensure_department(session, departments, university_id)
@@ -53,8 +55,12 @@ def upgrade() -> None:
         for role_name, code_value in ROLE_CODES.items():
             role_id = _get_role_id(session, roles, role_name)
             if role_id is None:
-                raise RuntimeError(f'Role "{role_name}" not found; ensure roles are seeded.')
-            _ensure_registration_code(session, registration_codes, university_id, role_id, code_value)
+                raise RuntimeError(
+                    f'Role "{role_name}" not found; ensure roles are seeded.'
+                )
+            _ensure_registration_code(
+                session, registration_codes, university_id, role_id, code_value
+            )
 
         session.commit()
     finally:
@@ -66,10 +72,12 @@ def downgrade() -> None:
     session = Session(bind=bind)
     try:
         metadata = sa.MetaData()
-        universities = sa.Table('universities', metadata, autoload_with=bind)
-        departments = sa.Table('departments', metadata, autoload_with=bind)
-        programs = sa.Table('programs', metadata, autoload_with=bind)
-        registration_codes = sa.Table('registration_codes', metadata, autoload_with=bind)
+        universities = sa.Table("universities", metadata, autoload_with=bind)
+        departments = sa.Table("departments", metadata, autoload_with=bind)
+        programs = sa.Table("programs", metadata, autoload_with=bind)
+        registration_codes = sa.Table(
+            "registration_codes", metadata, autoload_with=bind
+        )
 
         university_id = _locate_university_id(session, universities)
 
@@ -94,7 +102,9 @@ def downgrade() -> None:
             )
         ).scalars()
         for department_id in department_ids:
-            session.execute(sa.delete(departments).where(departments.c.id == department_id))
+            session.execute(
+                sa.delete(departments).where(departments.c.id == department_id)
+            )
 
         session.commit()
     finally:
@@ -113,8 +123,8 @@ def _locate_university_id(session: Session, universities: sa.Table) -> int:
     ).scalar_one_or_none()
     if fallback is None:
         raise RuntimeError(
-            'Unable to locate target university for manual signup seed data. '
-            'Ensure the tenant exists before applying this migration.'
+            "Unable to locate target university for manual signup seed data. "
+            "Ensure the tenant exists before applying this migration."
         )
     return int(fallback)
 
@@ -190,7 +200,7 @@ def _ensure_registration_code(
             code_value=normalized,
             max_uses=1,
             current_uses=0,
-            status='active',
+            status="active",
         )
     )
     return int(result.inserted_primary_key[0])

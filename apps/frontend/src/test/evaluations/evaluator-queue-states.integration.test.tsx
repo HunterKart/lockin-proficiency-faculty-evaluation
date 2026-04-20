@@ -196,12 +196,36 @@ describe('Evaluator queue states', () => {
     renderRoute('/student/dashboard?view=home')
 
     await screen.findByRole('heading', { name: /the evaluation period has ended/i })
-    await waitFor(() => {
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    })
+    expect(screen.getByRole('table', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getByRole('heading', { name: /upcoming evaluation periods/i })).toBeVisible()
+    expect(screen.getAllByText('AY 2025 - 2026')).toHaveLength(2)
+    expect(screen.getAllByText('1st Semester')).toHaveLength(2)
+    expect(screen.getByText('Midterm evaluation')).toBeVisible()
+    expect(screen.getByText('May 10, 2026 to May 20, 2026')).toBeVisible()
+    expect(screen.getAllByText('Face-to-Face • Separate forms')).toHaveLength(2)
+    expect(screen.getByText('Final evaluation')).toBeVisible()
+    expect(screen.getByText('Jun 10, 2026 to Jun 20, 2026')).toBeVisible()
+    expect(screen.queryByRole('searchbox', { name: /search evaluations/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /assigned evaluations/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/active evaluation period/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/evaluations completed/i)).not.toBeInTheDocument()
+  })
+
+  it('shows an empty upcoming-periods row when no student schedules are posted yet', async () => {
+    mutateEvaluationExecutionState((state) => {
+      state.pendingByRole.student = []
+      state.overviewByRole.student = buildOverview('student', {
+        active_periods: [],
+        recently_ended_period: null,
+        upcoming_periods: [],
+      })
+    })
+    mockStudentSession()
+    renderRoute('/student/dashboard?view=home')
+
+    await screen.findByRole('heading', { name: /no evaluations right now/i })
+    expect(screen.getByRole('table', { name: /upcoming evaluation periods/i })).toBeVisible()
+    expect(screen.getByText(/there are no upcoming evaluation periods posted yet\./i)).toBeVisible()
   })
 
   it('shows the student finished state when the schedule is open but no queue rows are assigned', async () => {
@@ -244,10 +268,15 @@ describe('Evaluator queue states', () => {
     renderRoute('/department-head/dashboard?view=evaluate_faculty')
 
     await screen.findByRole('heading', { name: /no faculty evaluations right now/i })
-    await waitFor(() => {
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    })
+    expect(screen.getByRole('table', { name: /upcoming evaluation periods/i })).toBeVisible()
     expect(screen.getByRole('heading', { name: /upcoming evaluation periods/i })).toBeVisible()
+    expect(screen.getByText('May 18, 2026 to May 28, 2026')).toBeVisible()
+    expect(
+      screen.queryByRole('searchbox', { name: /search faculty queue/i }),
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /department faculty queue/i }),
+    ).not.toBeInTheDocument()
     expect(screen.queryByText(/evaluations completed/i)).not.toBeInTheDocument()
   })
 
@@ -262,9 +291,9 @@ describe('Evaluator queue states', () => {
     renderRoute('/department-head/dashboard?view=evaluate_faculty')
 
     await screen.findByRole('heading', { name: /you have finished all your teacher evaluations/i })
-    await waitFor(() => {
-      expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    })
+    expect(
+      screen.queryByRole('table', { name: /upcoming evaluation periods/i }),
+    ).not.toBeInTheDocument()
     expect(screen.getByText(/active evaluation period/i)).toBeInTheDocument()
     expect(
       screen.getByText(

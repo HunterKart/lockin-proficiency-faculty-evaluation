@@ -11,7 +11,9 @@ def anyio_backend() -> str:
 
 
 @pytest.mark.asyncio
-async def test_error_response_includes_request_id_and_no_internals(api_client: AsyncClient) -> None:
+async def test_error_response_includes_request_id_and_no_internals(
+    api_client: AsyncClient,
+) -> None:
     response = await api_client.post(
         '/api/v1/public/contact-inquiries',
         content='{"unclosed"',

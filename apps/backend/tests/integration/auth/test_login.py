@@ -94,7 +94,8 @@ async def test_login_success_returns_role_and_cookie(
     }
     set_cookie_headers = response.headers.get_list('set-cookie')
     target_header = next(
-        (value for value in set_cookie_headers if value.startswith('proficiency-auth=')), ''
+        (value for value in set_cookie_headers if value.startswith('proficiency-auth=')),
+        '',
     )
     assert target_header
     assert _extract_max_age(target_header) is None

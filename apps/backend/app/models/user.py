@@ -123,7 +123,10 @@ class User(Base):
         back_populates='users',
         foreign_keys=[department_id],
     )
-    program: Mapped[Program | None] = relationship(back_populates='users')
+    program: Mapped[Program | None] = relationship(
+        back_populates='users',
+        foreign_keys=[program_id],
+    )
     registration_code: Mapped[RegistrationCode | None] = relationship(
         back_populates='users',
         foreign_keys=[registration_code_id],

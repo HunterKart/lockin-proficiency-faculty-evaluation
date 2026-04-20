@@ -7,13 +7,13 @@ from collections import defaultdict
 import sqlalchemy as sa
 from alembic import op
 
-revision = '0030_eval_assignment_module'
-down_revision = '0029_merge_template_regcode'
+revision = "0030_eval_assignment_module"
+down_revision = "0029_merge_template_regcode"
 branch_labels = None
 depends_on = None
 
-TEMPLATE_MODE_VALUES = ('shared', 'separate')
-SUBJECT_TYPE_VALUES = ('Standard', 'Elective', 'Lab', 'Other')
+TEMPLATE_MODE_VALUES = ("shared", "separate")
+SUBJECT_TYPE_VALUES = ("Standard", "Elective", "Lab", "Other")
 
 
 def _table(name: str, *columns: sa.Column) -> sa.Table:
@@ -26,18 +26,22 @@ def _has_table(bind: sa.Connection, table_name: str) -> bool:
 
 
 def _has_column(bind: sa.Connection, table_name: str, column_name: str) -> bool:
-    return column_name in {column['name'] for column in sa.inspect(bind).get_columns(table_name)}
+    return column_name in {
+        column["name"] for column in sa.inspect(bind).get_columns(table_name)
+    }
 
 
 def _has_index(bind: sa.Connection, table_name: str, index_name: str) -> bool:
-    return index_name in {index['name'] for index in sa.inspect(bind).get_indexes(table_name)}
+    return index_name in {
+        index["name"] for index in sa.inspect(bind).get_indexes(table_name)
+    }
 
 
 def _has_foreign_key(bind: sa.Connection, table_name: str, fk_name: str) -> bool:
     return fk_name in {
-        foreign_key['name']
+        foreign_key["name"]
         for foreign_key in sa.inspect(bind).get_foreign_keys(table_name)
-        if foreign_key.get('name')
+        if foreign_key.get("name")
     }
 
 
@@ -90,8 +94,12 @@ def _lookup_id(
     table: sa.Table,
     filters: dict[str, object],
 ) -> int:
-    predicates = [table.c[column_name] == value for column_name, value in filters.items()]
-    return int(bind.execute(sa.select(table.c.id).where(sa.and_(*predicates))).scalar_one())
+    predicates = [
+        table.c[column_name] == value for column_name, value in filters.items()
+    ]
+    return int(
+        bind.execute(sa.select(table.c.id).where(sa.and_(*predicates))).scalar_one()
+    )
 
 
 def _build_template_payload(
@@ -101,28 +109,28 @@ def _build_template_payload(
     question_rows: list[sa.Row],
 ) -> dict[str, object]:
     return {
-        'name': template_row.name,
-        'intended_evaluator': template_row.intended_evaluator,
-        'likert_scale': template_row.likert_scale,
-        'criteria': [
+        "name": template_row.name,
+        "intended_evaluator": template_row.intended_evaluator,
+        "likert_scale": template_row.likert_scale,
+        "criteria": [
             {
-                'id': row.id,
-                'order_index': row.order_index,
-                'title': row.title,
-                'description': row.description,
-                'weight_pct': float(row.weight_pct),
+                "id": row.id,
+                "order_index": row.order_index,
+                "title": row.title,
+                "description": row.description,
+                "weight_pct": float(row.weight_pct),
             }
             for row in criteria_rows
         ],
-        'questions': [
+        "questions": [
             {
-                'id': row.id,
-                'criterion_id': row.criterion_id,
-                'type': row.type,
-                'prompt': row.prompt,
-                'placeholder': row.placeholder,
-                'is_required': bool(row.is_required),
-                'order_index': row.order_index,
+                "id": row.id,
+                "criterion_id": row.criterion_id,
+                "type": row.type,
+                "prompt": row.prompt,
+                "placeholder": row.placeholder,
+                "is_required": bool(row.is_required),
+                "order_index": row.order_index,
             }
             for row in question_rows
         ],
@@ -149,29 +157,31 @@ def _backfill_template_modes(
 
     for period_id, rows in grouped.items():
         roles = {str(row.evaluator_role) for row in rows}
-        template_ids = {int(row.template_id) for row in rows if row.template_id is not None}
-        is_shared = 'shared' in roles or (len(rows) > 1 and len(template_ids) <= 1)
+        template_ids = {
+            int(row.template_id) for row in rows if row.template_id is not None
+        }
+        is_shared = "shared" in roles or (len(rows) > 1 and len(template_ids) <= 1)
         bind.execute(
             periods_table.update()
             .where(periods_table.c.id == period_id)
-            .values(template_mode='shared' if is_shared else 'separate')
+            .values(template_mode="shared" if is_shared else "separate")
         )
 
     bind.execute(
         periods_table.update()
         .where(periods_table.c.template_mode.is_(None))
-        .values(template_mode='separate')
+        .values(template_mode="separate")
     )
 
 
 def _shared_binding_values(row: sa.Row) -> dict[str, object]:
     return {
-        'template_id': int(row.template_id),
-        'template_version_id': row.template_version_id,
-        'assigned_state': str(row.assigned_state),
-        'assigned_at': row.assigned_at,
-        'released_at': row.released_at,
-        'assigned_by': int(row.assigned_by),
+        "template_id": int(row.template_id),
+        "template_version_id": row.template_version_id,
+        "assigned_state": str(row.assigned_state),
+        "assigned_at": row.assigned_at,
+        "released_at": row.released_at,
+        "assigned_by": int(row.assigned_by),
     }
 
 
@@ -185,7 +195,7 @@ def _normalize_shared_template_bindings(
         int(period_id)
         for period_id in bind.execute(
             sa.select(periods_table.c.id)
-            .where(periods_table.c.template_mode == 'shared')
+            .where(periods_table.c.template_mode == "shared")
             .order_by(periods_table.c.id)
         ).scalars()
     ]
@@ -204,7 +214,9 @@ def _normalize_shared_template_bindings(
             period_templates_table.c.assigned_by,
         )
         .where(period_templates_table.c.period_id.in_(shared_period_ids))
-        .order_by(period_templates_table.c.period_id, period_templates_table.c.evaluator_role)
+        .order_by(
+            period_templates_table.c.period_id, period_templates_table.c.evaluator_role
+        )
     ).all()
 
     bindings_by_period: dict[int, list[sa.Row]] = defaultdict(list)
@@ -213,9 +225,9 @@ def _normalize_shared_template_bindings(
 
     for period_id, rows in bindings_by_period.items():
         by_role = {str(row.evaluator_role): row for row in rows}
-        shared_row = by_role.get('shared')
-        student_row = by_role.get('student')
-        department_head_row = by_role.get('department_head')
+        shared_row = by_role.get("shared")
+        student_row = by_role.get("student")
+        department_head_row = by_role.get("department_head")
         source_row = shared_row or student_row or department_head_row
         if source_row is None:
             continue
@@ -228,16 +240,16 @@ def _normalize_shared_template_bindings(
                 .where(
                     sa.and_(
                         period_templates_table.c.period_id == period_id,
-                        period_templates_table.c.evaluator_role == 'shared',
+                        period_templates_table.c.evaluator_role == "shared",
                     )
                 )
-                .values(evaluator_role='student', **shared_values)
+                .values(evaluator_role="student", **shared_values)
             )
         elif student_row is None:
             bind.execute(
                 period_templates_table.insert().values(
                     period_id=period_id,
-                    evaluator_role='student',
+                    evaluator_role="student",
                     **shared_values,
                 )
             )
@@ -247,7 +259,7 @@ def _normalize_shared_template_bindings(
                 .where(
                     sa.and_(
                         period_templates_table.c.period_id == period_id,
-                        period_templates_table.c.evaluator_role == 'student',
+                        period_templates_table.c.evaluator_role == "student",
                     )
                 )
                 .values(**shared_values)
@@ -257,7 +269,7 @@ def _normalize_shared_template_bindings(
             bind.execute(
                 period_templates_table.insert().values(
                     period_id=period_id,
-                    evaluator_role='department_head',
+                    evaluator_role="department_head",
                     **shared_values,
                 )
             )
@@ -267,7 +279,7 @@ def _normalize_shared_template_bindings(
                 .where(
                     sa.and_(
                         period_templates_table.c.period_id == period_id,
-                        period_templates_table.c.evaluator_role == 'department_head',
+                        period_templates_table.c.evaluator_role == "department_head",
                     )
                 )
                 .values(**shared_values)
@@ -278,7 +290,7 @@ def _normalize_shared_template_bindings(
                 period_templates_table.delete().where(
                     sa.and_(
                         period_templates_table.c.period_id == period_id,
-                        period_templates_table.c.evaluator_role == 'shared',
+                        period_templates_table.c.evaluator_role == "shared",
                     )
                 )
             )
@@ -392,8 +404,8 @@ def _ensure_current_template_versions(
             bind,
             table=template_versions_table,
             filters={
-                'template_id': int(template_row.id),
-                'version_number': int(template_row.version),
+                "template_id": int(template_row.id),
+                "version_number": int(template_row.version),
             },
         )
 
@@ -460,7 +472,11 @@ def _seed_tenant_school_years(
             school_terms_table.c.school_year_id,
             school_terms_table.c.semester,
         )
-        .where(school_terms_table.c.school_year_id.in_([int(row.id) for row in system_years]))
+        .where(
+            school_terms_table.c.school_year_id.in_(
+                [int(row.id) for row in system_years]
+            )
+        )
         .order_by(school_terms_table.c.school_year_id, school_terms_table.c.id)
     ).all()
     for term_row in system_terms:
@@ -491,7 +507,9 @@ def _seed_tenant_school_years(
     existing_terms = {
         (int(row.school_year_id), str(row.semester))
         for row in bind.execute(
-            sa.select(school_terms_table.c.school_year_id, school_terms_table.c.semester)
+            sa.select(
+                school_terms_table.c.school_year_id, school_terms_table.c.semester
+            )
         ).all()
     }
 
@@ -517,9 +535,9 @@ def _seed_tenant_school_years(
                     bind,
                     table=school_years_table,
                     filters={
-                        'university_id': university_id,
-                        'year_start': int(system_year.year_start),
-                        'year_end': int(system_year.year_end),
+                        "university_id": university_id,
+                        "year_start": int(system_year.year_start),
+                        "year_end": int(system_year.year_end),
                     },
                 )
                 tenant_year_ids_by_key[key] = tenant_year_id
@@ -542,102 +560,102 @@ def upgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
 
-    template_mode_enum = sa.Enum(*TEMPLATE_MODE_VALUES, name='evaluation_template_mode')
-    subject_type_enum = sa.Enum(*SUBJECT_TYPE_VALUES, name='subject_type')
+    template_mode_enum = sa.Enum(*TEMPLATE_MODE_VALUES, name="evaluation_template_mode")
+    subject_type_enum = sa.Enum(*SUBJECT_TYPE_VALUES, name="subject_type")
 
-    if dialect != 'mysql':
+    if dialect != "mysql":
         template_mode_enum.create(bind, checkfirst=True)
         subject_type_enum.create(bind, checkfirst=True)
 
     evaluation_periods_table = _table(
-        'evaluation_periods',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('university_id', sa.Integer()),
-        sa.Column('term_id', sa.BigInteger()),
-        sa.Column('modality_id', sa.BigInteger()),
-        sa.Column('assessment_period', sa.String(length=32)),
-        sa.Column('state', sa.String(length=32)),
-        sa.Column('start_at', sa.DateTime(timezone=True)),
-        sa.Column('end_at', sa.DateTime(timezone=True)),
-        sa.Column('template_mode', template_mode_enum),
+        "evaluation_periods",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("university_id", sa.Integer()),
+        sa.Column("term_id", sa.BigInteger()),
+        sa.Column("modality_id", sa.BigInteger()),
+        sa.Column("assessment_period", sa.String(length=32)),
+        sa.Column("state", sa.String(length=32)),
+        sa.Column("start_at", sa.DateTime(timezone=True)),
+        sa.Column("end_at", sa.DateTime(timezone=True)),
+        sa.Column("template_mode", template_mode_enum),
     )
     evaluation_period_templates_table = _table(
-        'evaluation_period_templates',
-        sa.Column('period_id', sa.BigInteger()),
-        sa.Column('template_id', sa.BigInteger()),
-        sa.Column('evaluator_role', sa.String(length=32)),
-        sa.Column('assigned_state', sa.String(length=32)),
-        sa.Column('assigned_at', sa.DateTime(timezone=True)),
-        sa.Column('released_at', sa.DateTime(timezone=True)),
-        sa.Column('assigned_by', sa.Integer()),
-        sa.Column('template_version_id', sa.BigInteger()),
+        "evaluation_period_templates",
+        sa.Column("period_id", sa.BigInteger()),
+        sa.Column("template_id", sa.BigInteger()),
+        sa.Column("evaluator_role", sa.String(length=32)),
+        sa.Column("assigned_state", sa.String(length=32)),
+        sa.Column("assigned_at", sa.DateTime(timezone=True)),
+        sa.Column("released_at", sa.DateTime(timezone=True)),
+        sa.Column("assigned_by", sa.Integer()),
+        sa.Column("template_version_id", sa.BigInteger()),
     )
     evaluation_templates_table = _table(
-        'evaluation_templates',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('name', sa.String(length=255)),
-        sa.Column('intended_evaluator', sa.String(length=32)),
-        sa.Column('likert_scale', sa.String(length=32)),
-        sa.Column('version', sa.Integer()),
+        "evaluation_templates",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("name", sa.String(length=255)),
+        sa.Column("intended_evaluator", sa.String(length=32)),
+        sa.Column("likert_scale", sa.String(length=32)),
+        sa.Column("version", sa.Integer()),
     )
     evaluation_template_versions_table = _table(
-        'evaluation_template_versions',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('template_id', sa.BigInteger()),
-        sa.Column('version_number', sa.Integer()),
-        sa.Column('payload', sa.JSON()),
+        "evaluation_template_versions",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("template_id", sa.BigInteger()),
+        sa.Column("version_number", sa.Integer()),
+        sa.Column("payload", sa.JSON()),
     )
     template_criteria_table = _table(
-        'template_criteria',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('template_id', sa.BigInteger()),
-        sa.Column('order_index', sa.Integer()),
-        sa.Column('title', sa.String(length=255)),
-        sa.Column('description', sa.Text()),
-        sa.Column('weight_pct', sa.Numeric(5, 2)),
+        "template_criteria",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("template_id", sa.BigInteger()),
+        sa.Column("order_index", sa.Integer()),
+        sa.Column("title", sa.String(length=255)),
+        sa.Column("description", sa.Text()),
+        sa.Column("weight_pct", sa.Numeric(5, 2)),
     )
     template_questions_table = _table(
-        'template_questions',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('template_id', sa.BigInteger()),
-        sa.Column('criterion_id', sa.BigInteger()),
-        sa.Column('type', sa.String(length=32)),
-        sa.Column('prompt', sa.Text()),
-        sa.Column('placeholder', sa.String(length=255)),
-        sa.Column('is_required', sa.Boolean()),
-        sa.Column('order_index', sa.Integer()),
+        "template_questions",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("template_id", sa.BigInteger()),
+        sa.Column("criterion_id", sa.BigInteger()),
+        sa.Column("type", sa.String(length=32)),
+        sa.Column("prompt", sa.Text()),
+        sa.Column("placeholder", sa.String(length=255)),
+        sa.Column("is_required", sa.Boolean()),
+        sa.Column("order_index", sa.Integer()),
     )
     school_years_table = _table(
-        'school_years',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('university_id', sa.Integer()),
-        sa.Column('year_start', sa.SmallInteger()),
-        sa.Column('year_end', sa.SmallInteger()),
-        sa.Column('is_active', sa.Boolean()),
-        sa.Column('version', sa.Integer()),
+        "school_years",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("university_id", sa.Integer()),
+        sa.Column("year_start", sa.SmallInteger()),
+        sa.Column("year_end", sa.SmallInteger()),
+        sa.Column("is_active", sa.Boolean()),
+        sa.Column("version", sa.Integer()),
     )
     school_terms_table = _table(
-        'school_terms',
-        sa.Column('id', sa.BigInteger()),
-        sa.Column('school_year_id', sa.BigInteger()),
-        sa.Column('university_id', sa.Integer()),
-        sa.Column('semester', sa.String(length=32)),
+        "school_terms",
+        sa.Column("id", sa.BigInteger()),
+        sa.Column("school_year_id", sa.BigInteger()),
+        sa.Column("university_id", sa.Integer()),
+        sa.Column("semester", sa.String(length=32)),
     )
     universities_table = _table(
-        'universities',
-        sa.Column('id', sa.Integer()),
+        "universities",
+        sa.Column("id", sa.Integer()),
     )
 
     _add_column_if_missing(
         bind,
-        'evaluation_periods',
-        sa.Column('template_mode', template_mode_enum, nullable=True),
+        "evaluation_periods",
+        sa.Column("template_mode", template_mode_enum, nullable=True),
     )
     _add_column_if_missing(
         bind,
-        'evaluation_periods',
+        "evaluation_periods",
         sa.Column(
-            'notification_enabled',
+            "notification_enabled",
             sa.Boolean(),
             nullable=False,
             server_default=sa.sql.expression.true(),
@@ -645,8 +663,8 @@ def upgrade() -> None:
     )
     _add_column_if_missing(
         bind,
-        'evaluation_periods',
-        sa.Column('version', sa.Integer(), nullable=False, server_default='1'),
+        "evaluation_periods",
+        sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
     )
     _backfill_template_modes(
         bind,
@@ -654,31 +672,31 @@ def upgrade() -> None:
         period_templates_table=evaluation_period_templates_table,
     )
     op.alter_column(
-        'evaluation_periods',
-        'template_mode',
+        "evaluation_periods",
+        "template_mode",
         existing_type=template_mode_enum,
         nullable=False,
-        server_default='separate',
+        server_default="separate",
     )
     _create_index_if_missing(
         bind,
-        'ix_evaluation_periods_slice_state_window',
-        'evaluation_periods',
+        "ix_evaluation_periods_slice_state_window",
+        "evaluation_periods",
         [
-            'university_id',
-            'term_id',
-            'modality_id',
-            'assessment_period',
-            'state',
-            'start_at',
-            'end_at',
+            "university_id",
+            "term_id",
+            "modality_id",
+            "assessment_period",
+            "state",
+            "start_at",
+            "end_at",
         ],
     )
 
     _add_column_if_missing(
         bind,
-        'evaluation_period_templates',
-        sa.Column('template_version_id', sa.BigInteger(), nullable=True),
+        "evaluation_period_templates",
+        sa.Column("template_version_id", sa.BigInteger(), nullable=True),
     )
     _normalize_shared_template_bindings(
         bind,
@@ -699,43 +717,43 @@ def upgrade() -> None:
         template_version_ids_by_template=template_version_ids_by_template,
     )
     op.alter_column(
-        'evaluation_period_templates',
-        'template_version_id',
+        "evaluation_period_templates",
+        "template_version_id",
         existing_type=sa.BigInteger(),
         nullable=False,
     )
     _create_index_if_missing(
         bind,
-        'ix_evaluation_period_templates_template_id',
-        'evaluation_period_templates',
-        ['template_id'],
+        "ix_evaluation_period_templates_template_id",
+        "evaluation_period_templates",
+        ["template_id"],
     )
     _create_index_if_missing(
         bind,
-        'ix_evaluation_period_templates_template_version_id',
-        'evaluation_period_templates',
-        ['template_version_id'],
+        "ix_evaluation_period_templates_template_version_id",
+        "evaluation_period_templates",
+        ["template_version_id"],
     )
     _create_foreign_key_if_missing(
         bind,
-        'fk_evaluation_period_templates_template_version_id',
-        'evaluation_period_templates',
-        'evaluation_template_versions',
-        ['template_version_id'],
-        ['id'],
-        ondelete='RESTRICT',
+        "fk_evaluation_period_templates_template_version_id",
+        "evaluation_period_templates",
+        "evaluation_template_versions",
+        ["template_version_id"],
+        ["id"],
+        ondelete="RESTRICT",
     )
 
     _add_column_if_missing(
         bind,
-        'school_years',
-        sa.Column('version', sa.Integer(), nullable=False, server_default='1'),
+        "school_years",
+        sa.Column("version", sa.Integer(), nullable=False, server_default="1"),
     )
     _create_index_if_missing(
         bind,
-        'ix_school_years_university_active_years',
-        'school_years',
-        ['university_id', 'is_active', 'year_start', 'year_end'],
+        "ix_school_years_university_active_years",
+        "school_years",
+        ["university_id", "is_active", "year_start", "year_end"],
     )
     _seed_tenant_school_years(
         bind,
@@ -744,124 +762,138 @@ def upgrade() -> None:
         universities_table=universities_table,
     )
 
-    if not _has_table(bind, 'subjects'):
+    if not _has_table(bind, "subjects"):
         op.create_table(
-            'subjects',
-            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('university_id', sa.Integer(), nullable=False),
-            sa.Column('department_id', sa.Integer(), nullable=False),
-            sa.Column('edp_code', sa.String(length=50), nullable=False),
-            sa.Column('subject_name_abbreviated', sa.String(length=50), nullable=False),
-            sa.Column('subject_full_name', sa.String(length=255), nullable=True),
-            sa.Column('subject_type', subject_type_enum, nullable=False),
+            "subjects",
+            sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column("university_id", sa.Integer(), nullable=False),
+            sa.Column("department_id", sa.Integer(), nullable=False),
+            sa.Column("edp_code", sa.String(length=50), nullable=False),
+            sa.Column("subject_name_abbreviated", sa.String(length=50), nullable=False),
+            sa.Column("subject_full_name", sa.String(length=255), nullable=True),
+            sa.Column("subject_type", subject_type_enum, nullable=False),
             sa.Column(
-                'created_at',
+                "created_at",
                 sa.DateTime(timezone=True),
                 nullable=False,
                 server_default=sa.func.now(),
             ),
             sa.Column(
-                'updated_at',
+                "updated_at",
                 sa.DateTime(timezone=True),
                 nullable=False,
                 server_default=sa.func.now(),
                 onupdate=sa.func.now(),
             ),
-            sa.ForeignKeyConstraint(['university_id'], ['universities.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['department_id'], ['departments.id'], ondelete='CASCADE'),
-            sa.UniqueConstraint(
-                'university_id',
-                'edp_code',
-                name='uq_subjects_university_edp_code',
-            ),
-        )
-
-    if not _has_table(bind, 'subject_offerings'):
-        op.create_table(
-            'subject_offerings',
-            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('university_id', sa.Integer(), nullable=False),
-            sa.Column('subject_id', sa.BigInteger(), nullable=False),
-            sa.Column('faculty_id', sa.Integer(), nullable=False),
-            sa.Column('school_term_id', sa.BigInteger(), nullable=False),
-            sa.Column('modality_id', sa.BigInteger(), nullable=True),
-            sa.Column(
-                'created_at',
-                sa.DateTime(timezone=True),
-                nullable=False,
-                server_default=sa.func.now(),
-            ),
-            sa.Column(
-                'updated_at',
-                sa.DateTime(timezone=True),
-                nullable=False,
-                server_default=sa.func.now(),
-                onupdate=sa.func.now(),
-            ),
-            sa.ForeignKeyConstraint(['university_id'], ['universities.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['subject_id'], ['subjects.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['faculty_id'], ['users.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['school_term_id'], ['school_terms.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['modality_id'], ['modalities.id'], ondelete='SET NULL'),
-        )
-
-    if not _has_table(bind, 'enrollments'):
-        op.create_table(
-            'enrollments',
-            sa.Column('id', sa.BigInteger(), primary_key=True, autoincrement=True),
-            sa.Column('university_id', sa.Integer(), nullable=False),
-            sa.Column('student_id', sa.Integer(), nullable=False),
-            sa.Column('subject_offering_id', sa.BigInteger(), nullable=False),
-            sa.Column(
-                'created_at',
-                sa.DateTime(timezone=True),
-                nullable=False,
-                server_default=sa.func.now(),
-            ),
-            sa.Column(
-                'updated_at',
-                sa.DateTime(timezone=True),
-                nullable=False,
-                server_default=sa.func.now(),
-                onupdate=sa.func.now(),
-            ),
-            sa.ForeignKeyConstraint(['university_id'], ['universities.id'], ondelete='CASCADE'),
-            sa.ForeignKeyConstraint(['student_id'], ['users.id'], ondelete='CASCADE'),
             sa.ForeignKeyConstraint(
-                ['subject_offering_id'],
-                ['subject_offerings.id'],
-                ondelete='CASCADE',
+                ["university_id"], ["universities.id"], ondelete="CASCADE"
+            ),
+            sa.ForeignKeyConstraint(
+                ["department_id"], ["departments.id"], ondelete="CASCADE"
             ),
             sa.UniqueConstraint(
-                'student_id',
-                'subject_offering_id',
-                name='uq_enrollments_student_offering',
+                "university_id",
+                "edp_code",
+                name="uq_subjects_university_edp_code",
+            ),
+        )
+
+    if not _has_table(bind, "subject_offerings"):
+        op.create_table(
+            "subject_offerings",
+            sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column("university_id", sa.Integer(), nullable=False),
+            sa.Column("subject_id", sa.BigInteger(), nullable=False),
+            sa.Column("faculty_id", sa.Integer(), nullable=False),
+            sa.Column("school_term_id", sa.BigInteger(), nullable=False),
+            sa.Column("modality_id", sa.BigInteger(), nullable=True),
+            sa.Column(
+                "created_at",
+                sa.DateTime(timezone=True),
+                nullable=False,
+                server_default=sa.func.now(),
+            ),
+            sa.Column(
+                "updated_at",
+                sa.DateTime(timezone=True),
+                nullable=False,
+                server_default=sa.func.now(),
+                onupdate=sa.func.now(),
+            ),
+            sa.ForeignKeyConstraint(
+                ["university_id"], ["universities.id"], ondelete="CASCADE"
+            ),
+            sa.ForeignKeyConstraint(
+                ["subject_id"], ["subjects.id"], ondelete="CASCADE"
+            ),
+            sa.ForeignKeyConstraint(["faculty_id"], ["users.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(
+                ["school_term_id"], ["school_terms.id"], ondelete="CASCADE"
+            ),
+            sa.ForeignKeyConstraint(
+                ["modality_id"], ["modalities.id"], ondelete="SET NULL"
+            ),
+        )
+
+    if not _has_table(bind, "enrollments"):
+        op.create_table(
+            "enrollments",
+            sa.Column("id", sa.BigInteger(), primary_key=True, autoincrement=True),
+            sa.Column("university_id", sa.Integer(), nullable=False),
+            sa.Column("student_id", sa.Integer(), nullable=False),
+            sa.Column("subject_offering_id", sa.BigInteger(), nullable=False),
+            sa.Column(
+                "created_at",
+                sa.DateTime(timezone=True),
+                nullable=False,
+                server_default=sa.func.now(),
+            ),
+            sa.Column(
+                "updated_at",
+                sa.DateTime(timezone=True),
+                nullable=False,
+                server_default=sa.func.now(),
+                onupdate=sa.func.now(),
+            ),
+            sa.ForeignKeyConstraint(
+                ["university_id"], ["universities.id"], ondelete="CASCADE"
+            ),
+            sa.ForeignKeyConstraint(["student_id"], ["users.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(
+                ["subject_offering_id"],
+                ["subject_offerings.id"],
+                ondelete="CASCADE",
+            ),
+            sa.UniqueConstraint(
+                "student_id",
+                "subject_offering_id",
+                name="uq_enrollments_student_offering",
             ),
         )
 
     _create_index_if_missing(
         bind,
-        'ix_subject_offerings_assignment_lookup',
-        'subject_offerings',
-        ['university_id', 'school_term_id', 'modality_id'],
+        "ix_subject_offerings_assignment_lookup",
+        "subject_offerings",
+        ["university_id", "school_term_id", "modality_id"],
     )
     _create_index_if_missing(
         bind,
-        'ix_subject_offerings_faculty_term',
-        'subject_offerings',
-        ['faculty_id', 'school_term_id'],
+        "ix_subject_offerings_faculty_term",
+        "subject_offerings",
+        ["faculty_id", "school_term_id"],
     )
     _create_index_if_missing(
         bind,
-        'ix_enrollments_university_student',
-        'enrollments',
-        ['university_id', 'student_id'],
+        "ix_enrollments_university_student",
+        "enrollments",
+        ["university_id", "student_id"],
     )
     _create_index_if_missing(
         bind,
-        'ix_enrollments_subject_offering_id',
-        'enrollments',
-        ['subject_offering_id'],
+        "ix_enrollments_subject_offering_id",
+        "enrollments",
+        ["subject_offering_id"],
     )
 
 
@@ -869,41 +901,43 @@ def downgrade() -> None:
     bind = op.get_bind()
     dialect = bind.dialect.name
 
-    op.drop_index('ix_enrollments_subject_offering_id', table_name='enrollments')
-    op.drop_index('ix_enrollments_university_student', table_name='enrollments')
-    op.drop_table('enrollments')
+    op.drop_index("ix_enrollments_subject_offering_id", table_name="enrollments")
+    op.drop_index("ix_enrollments_university_student", table_name="enrollments")
+    op.drop_table("enrollments")
 
-    op.drop_index('ix_subject_offerings_faculty_term', table_name='subject_offerings')
-    op.drop_index('ix_subject_offerings_assignment_lookup', table_name='subject_offerings')
-    op.drop_table('subject_offerings')
-    op.drop_table('subjects')
+    op.drop_index("ix_subject_offerings_faculty_term", table_name="subject_offerings")
+    op.drop_index(
+        "ix_subject_offerings_assignment_lookup", table_name="subject_offerings"
+    )
+    op.drop_table("subject_offerings")
+    op.drop_table("subjects")
 
-    op.drop_index('ix_school_years_university_active_years', table_name='school_years')
-    op.drop_column('school_years', 'version')
+    op.drop_index("ix_school_years_university_active_years", table_name="school_years")
+    op.drop_column("school_years", "version")
 
     op.drop_constraint(
-        'fk_evaluation_period_templates_template_version_id',
-        'evaluation_period_templates',
-        type_='foreignkey',
+        "fk_evaluation_period_templates_template_version_id",
+        "evaluation_period_templates",
+        type_="foreignkey",
     )
     op.drop_index(
-        'ix_evaluation_period_templates_template_version_id',
-        table_name='evaluation_period_templates',
+        "ix_evaluation_period_templates_template_version_id",
+        table_name="evaluation_period_templates",
     )
     op.drop_index(
-        'ix_evaluation_period_templates_template_id',
-        table_name='evaluation_period_templates',
+        "ix_evaluation_period_templates_template_id",
+        table_name="evaluation_period_templates",
     )
-    op.drop_column('evaluation_period_templates', 'template_version_id')
+    op.drop_column("evaluation_period_templates", "template_version_id")
 
     op.drop_index(
-        'ix_evaluation_periods_slice_state_window',
-        table_name='evaluation_periods',
+        "ix_evaluation_periods_slice_state_window",
+        table_name="evaluation_periods",
     )
-    op.drop_column('evaluation_periods', 'version')
-    op.drop_column('evaluation_periods', 'notification_enabled')
-    op.drop_column('evaluation_periods', 'template_mode')
+    op.drop_column("evaluation_periods", "version")
+    op.drop_column("evaluation_periods", "notification_enabled")
+    op.drop_column("evaluation_periods", "template_mode")
 
-    if dialect != 'mysql':
-        sa.Enum(name='subject_type').drop(bind, checkfirst=True)
-        sa.Enum(name='evaluation_template_mode').drop(bind, checkfirst=True)
+    if dialect != "mysql":
+        sa.Enum(name="subject_type").drop(bind, checkfirst=True)
+        sa.Enum(name="evaluation_template_mode").drop(bind, checkfirst=True)

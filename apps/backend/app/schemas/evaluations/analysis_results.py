@@ -12,6 +12,7 @@ from app.models.evaluations_analysis import (
     AnalysisSentimentLabel,
     AnalysisSkipReason,
     AnalysisSource,
+    AnalysisTimeframeSourceKind,
 )
 
 
@@ -27,7 +28,18 @@ class AnalysisResultEmptyReason(str, Enum):
     NO_RESULTS_FOR_FILTER = 'no_results_for_filter'
 
 
+class AnalysisResultSelectionKind(str, Enum):
+    SINGLE_RUN = 'single_run'
+    ROLLUP = 'rollup'
+
+
+class AnalysisResultRollupNoticeCode(str, Enum):
+    COMPLETED_ONLY = 'completed_only'
+    DETAIL_UNAVAILABLE = 'detail_unavailable'
+
+
 class AnalysisResultPeriodMetadata(BaseModel):
+    timeframe_id: int | None = None
     period_id: int | None = None
     run_id: int | None = None
     period_label: str | None = None
@@ -35,6 +47,12 @@ class AnalysisResultPeriodMetadata(BaseModel):
     semester: str | None = None
     assessment_period: str | None = None
     run_status: AnalysisRunStatus | None = None
+    source_kind: AnalysisTimeframeSourceKind | None = None
+    selection_kind: AnalysisResultSelectionKind = AnalysisResultSelectionKind.SINGLE_RUN
+    matched_run_count: int = 0
+    detail_available: bool = True
+    rollup_notice_code: AnalysisResultRollupNoticeCode | None = None
+    rollup_notice_message: str | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 
@@ -305,6 +323,7 @@ class AnalysisResultContextLabel(str, Enum):
 
 
 class AnalysisResultPeriodRecordMetadata(BaseModel):
+    timeframe_id: int | None = None
     period_id: int | None = None
     run_id: int | None = None
     period_label: str | None = None
@@ -313,6 +332,12 @@ class AnalysisResultPeriodRecordMetadata(BaseModel):
     assessment_period: str | None = None
     assessment_period_label: str | None = None
     run_status: AnalysisRunStatus | None = None
+    source_kind: AnalysisTimeframeSourceKind | None = None
+    selection_kind: AnalysisResultSelectionKind = AnalysisResultSelectionKind.SINGLE_RUN
+    matched_run_count: int = 0
+    detail_available: bool = True
+    rollup_notice_code: AnalysisResultRollupNoticeCode | None = None
+    rollup_notice_message: str | None = None
 
     model_config = ConfigDict(use_enum_values=True)
 
@@ -345,21 +370,40 @@ class UniversityRecordItem(BaseModel):
     overall_score: float | None = None
 
 
+class AnalysisRecordFilterOptions(BaseModel):
+    school_year_labels: list[str] = Field(default_factory=list)
+    semesters: list[str] = Field(default_factory=list)
+    assessment_periods: list[Literal['midterm', 'final']] = Field(default_factory=list)
+
+
+class AnalysisRecordPagination(BaseModel):
+    page: int = 1
+    page_size: int = 5
+    total_items: int = 0
+    total_pages: int = 0
+
+
 class FacultyRecordsResponse(BaseModel):
     scope: FacultyScopeMetadata
     empty_state: AnalysisResultEmptyState
+    filters: AnalysisRecordFilterOptions = Field(default_factory=AnalysisRecordFilterOptions)
+    pagination: AnalysisRecordPagination = Field(default_factory=AnalysisRecordPagination)
     records: list[FacultyRecordItem] = Field(default_factory=list)
 
 
 class DepartmentRecordsResponse(BaseModel):
     scope: DepartmentScopeMetadata
     empty_state: AnalysisResultEmptyState
+    filters: AnalysisRecordFilterOptions = Field(default_factory=AnalysisRecordFilterOptions)
+    pagination: AnalysisRecordPagination = Field(default_factory=AnalysisRecordPagination)
     records: list[DepartmentRecordItem] = Field(default_factory=list)
 
 
 class UniversityRecordsResponse(BaseModel):
     scope: UniversityScopeMetadata
     empty_state: AnalysisResultEmptyState
+    filters: AnalysisRecordFilterOptions = Field(default_factory=AnalysisRecordFilterOptions)
+    pagination: AnalysisRecordPagination = Field(default_factory=AnalysisRecordPagination)
     records: list[UniversityRecordItem] = Field(default_factory=list)
 
 
@@ -442,6 +486,12 @@ class AnalysisTextResponseItem(BaseModel):
     model_config = ConfigDict(use_enum_values=True)
 
 
+class AnalysisSentimentCountSummary(BaseModel):
+    positive: int = 0
+    neutral: int = 0
+    negative: int = 0
+
+
 class AnalysisFeedbackBuckets(BaseModel):
     positive: list[AnalysisTextResponseItem] = Field(default_factory=list)
     neutral: list[AnalysisTextResponseItem] = Field(default_factory=list)
@@ -515,13 +565,26 @@ class AnalysisTemplateOpenEndedQuestion(BaseModel):
     template_question_id: int | None = None
     prompt: str
     average_qualitative_score: float | None = None
-    responses: list[AnalysisTextResponseItem] = Field(default_factory=list)
+    response_count: int = 0
+    sentiment_counts: AnalysisSentimentCountSummary = Field(
+        default_factory=AnalysisSentimentCountSummary
+    )
+
+
+class AnalysisOpenEndedResponseItem(AnalysisTextResponseItem):
+    section_label: str
+
+
+class AnalysisOpenEndedResponsesPage(BaseModel):
+    items: list[AnalysisOpenEndedResponseItem] = Field(default_factory=list)
+    pagination: AnalysisRecordPagination = Field(default_factory=AnalysisRecordPagination)
 
 
 class AnalysisTemplateCriterionMetric(BaseModel):
     criterion_id: int
     title: str
     description: str | None = None
+    weight_pct: float | None = None
     average_score: float | None = None
     questions: list[AnalysisTemplateQuestionMetric] = Field(default_factory=list)
 

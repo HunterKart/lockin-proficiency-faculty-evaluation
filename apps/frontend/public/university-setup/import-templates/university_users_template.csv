@@ -1,4 +1,4 @@
-role,school_id,last_name,first_name,middle_name,department_alias,program_code,assign_as_department_head
+role,school_id,last_name,first_name,middle_name,department_code,program_code,mark_as_department_head
 student,23210792,Delos Santos,Maria,Reyes,COE,BSCE,false
 student,23210814,Ramos,Lia,Mae,CHTM,BSHM,false
 faculty,20240021,Cruz,Antonio,Perez,COE,,false

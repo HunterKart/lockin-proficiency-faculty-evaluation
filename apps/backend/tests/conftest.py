@@ -659,7 +659,9 @@ class InMemoryThrottlingService:
 
 
 @pytest_asyncio.fixture(scope='session')
-async def engine(session_sqlite_event_loop_wakeup: None) -> AsyncGenerator[AsyncEngine, None]:
+async def engine(
+    session_sqlite_event_loop_wakeup: None,
+) -> AsyncGenerator[AsyncEngine, None]:
     engine = create_async_engine(
         'sqlite+aiosqlite:///:memory:',
         connect_args={'check_same_thread': False},
@@ -718,7 +720,9 @@ def throttle_service() -> InMemoryThrottlingService:
 
 
 @pytest.fixture(autouse=True)
-def override_throttling(throttle_service: InMemoryThrottlingService) -> AsyncIterator[None]:
+def override_throttling(
+    throttle_service: InMemoryThrottlingService,
+) -> AsyncIterator[None]:
     app.dependency_overrides[get_auth_throttling_service] = lambda: throttle_service
     yield
     app.dependency_overrides.pop(get_auth_throttling_service, None)
@@ -779,7 +783,9 @@ def session_store_instance(session_store_client: FakeRedis) -> AuthSessionStore:
 
 
 @pytest.fixture(autouse=True)
-def override_session_store(session_store_instance: AuthSessionStore) -> AsyncIterator[None]:
+def override_session_store(
+    session_store_instance: AuthSessionStore,
+) -> AsyncIterator[None]:
     original = session_store_module.get_session_store
     original_strategy = user_manager_module.get_session_strategy
 

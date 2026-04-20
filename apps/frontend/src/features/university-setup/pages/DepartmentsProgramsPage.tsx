@@ -2,12 +2,12 @@ import { Fragment, type JSX, type KeyboardEvent } from 'react'
 import { useEffect, useMemo, useState } from 'react'
 
 import axios from 'axios'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   ChevronLeft,
   ChevronDown,
   ChevronRight,
-  Download,
   FileSpreadsheet,
   Layers3,
   Loader2,
@@ -25,23 +25,34 @@ import {
   createDepartment,
   createMajorDepartment,
   createProgram,
+  discardDepartmentsProgramsImportSession,
   deleteDepartment,
   deleteMajorDepartment,
   deleteProgram,
   downloadDepartmentsProgramsTemplate,
-  type DepartmentsProgramsImportAnalyzeResponse,
+  getActiveDepartmentsProgramsImportSession,
+  getDepartmentsProgramsImportSession,
+  listDepartmentsProgramsImportRows,
   listDepartmentsPrograms,
+  type DepartmentsProgramsImportSession,
   updateDepartment,
   updateMajorDepartment,
   updateProgram,
-  type DepartmentsProgramsResponse,
   type HeadUserOption,
   type MajorDepartmentOption,
   type UniversitySetupDepartment,
 } from '@/api/university-admin/university-setup'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import {
+  PageTableFillerRows,
+  PageTableMessageRow,
+  PageTableStateCard,
+} from '@/components/common/page-table'
+import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -63,15 +74,60 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  getUniversitySetupImportHelperText,
+  validateUniversitySetupImportFile,
+} from '@/features/university-setup/import-file-limits'
+import {
+  refreshUniversitySetupImportViews,
+  refreshUniversitySetupReadiness,
+} from '@/features/university-setup/components/import-refresh'
+import { UniversitySetupImportGuidanceCard } from '@/features/university-setup/components/UniversitySetupImportGuidanceCard'
+import {
+  UniversitySetupImportIssueSummary,
+  type UniversitySetupImportIssueRow,
+} from '@/features/university-setup/components/UniversitySetupImportIssueSummary'
+import { UniversitySetupImportStatusPanel } from '@/features/university-setup/components/UniversitySetupImportStatusPanel'
+import { UniversitySetupImportStepIndicator } from '@/features/university-setup/components/UniversitySetupImportStepIndicator'
+import { UniversitySetupTemplateDownloadCard } from '@/features/university-setup/components/UniversitySetupTemplateDownloadCard'
+import {
+  isUniversitySetupImportDiscardable,
+  isUniversitySetupImportPending,
+  shouldShowUniversitySetupImportReviewSurface,
+} from '@/features/university-setup/components/university-setup-import-status'
+import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
+import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
+import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
 
-const QUERY_KEY = ['university-setup', 'departments-programs']
+const QUERY_KEY = ['university-setup', 'departments-programs'] as const
 const PAGE_SIZE_OPTIONS = [5, 10, 25]
 const UNASSIGNED_HEAD_USER_VALUE = '__none__'
 const EMPTY_DEPARTMENTS: UniversitySetupDepartment[] = []
 const EMPTY_MAJOR_DEPARTMENTS: MajorDepartmentOption[] = []
 const EMPTY_HEAD_USERS: HeadUserOption[] = []
+const IMPORT_STEPS = [
+  { key: 'select', label: 'Upload File' },
+  { key: 'analyze', label: 'Review & Import' },
+] as const
+const ADD_STRUCTURE_OPTIONS = [
+  {
+    value: 'departments' as const,
+    label: 'Departments',
+    description: 'Create a department.',
+  },
+  {
+    value: 'programs' as const,
+    label: 'Programs',
+    description: 'Add programs to a department.',
+  },
+  {
+    value: 'departments_and_programs' as const,
+    label: 'Departments & Programs',
+    description: 'Create both together.',
+  },
+] as const
 
 type SetupType = 'departments' | 'programs' | 'departments_and_programs'
 type DialogMode = 'add' | 'edit'
@@ -121,13 +177,19 @@ type MajorDepartmentManagementState = {
 
 type ImportStep = 'select' | 'analyze'
 type ImportDuplicateMode = 'replace' | 'skip'
+type ImportRowStatusFilter = 'all' | 'valid' | 'warning' | 'error' | 'issue'
+type ImportRowTypeFilter = 'all' | 'major_department' | 'department' | 'program'
 
 type ImportState = {
   open: boolean
   step: ImportStep
   file: File | null
+  sessionId: number | null
   duplicateMode: ImportDuplicateMode
-  analysis: DepartmentsProgramsImportAnalyzeResponse | null
+  rowStatusFilter: ImportRowStatusFilter
+  rowTypeFilter: ImportRowTypeFilter
+  rowPage: number
+  rowPageSize: number
   error: string | null
 }
 
@@ -153,10 +215,47 @@ function emptyImportState(): ImportState {
     open: false,
     step: 'select',
     file: null,
+    sessionId: null,
     duplicateMode: 'replace',
-    analysis: null,
+    rowStatusFilter: 'all',
+    rowTypeFilter: 'all',
+    rowPage: 1,
+    rowPageSize: 5,
     error: null,
   }
+}
+
+function searchToObject(search: unknown): Record<string, unknown> {
+  if (!search) return {}
+  if (typeof search === 'string') {
+    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
+    return Object.fromEntries(params.entries())
+  }
+  if (search instanceof URLSearchParams) {
+    return Object.fromEntries(search.entries())
+  }
+  return search as Record<string, unknown>
+}
+
+function parseImportSessionId(search: unknown): number | null {
+  const raw = searchToObject(search).importSessionId
+  const parsed = typeof raw === 'string' ? Number(raw) : Number.NaN
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null
+}
+
+function getImportRowTypeLabel(rowType: ImportRowTypeFilter | 'major_department'): string {
+  if (rowType === 'major_department') return 'Major Department'
+  if (rowType === 'department') return 'Department'
+  return 'Program'
+}
+
+function getDuplicateKindLabel(
+  kind: 'major_department' | 'department' | 'program' | 'head_user',
+): string {
+  if (kind === 'major_department') return 'major department'
+  if (kind === 'department') return 'department'
+  if (kind === 'program') return 'program'
+  return 'department head user'
 }
 
 function emptyDialogState(): DepartmentDialogState {
@@ -183,16 +282,28 @@ function makeDraft(program?: { id?: number; name: string; programCode: string })
   }
 }
 
+function getAddStructureDialogDescription(state: DepartmentDialogState): string | undefined {
+  if (state.mode === 'edit') {
+    return 'Update the department details and program rows.'
+  }
+  if (state.setupType == null) {
+    return 'Choose what to add.'
+  }
+  if (state.setupType === 'departments') {
+    return 'Enter the department details.'
+  }
+  if (state.setupType === 'programs') {
+    return 'Choose a department, then add the program rows.'
+  }
+  return 'Enter the department details, then add the program rows.'
+}
+
 function resolveApiErrorMessage(error: unknown, fallback: string): string {
   if (!axios.isAxiosError(error)) return fallback
   const payload = error.response?.data as { error?: { message?: string | null } | null } | undefined
   const message = payload?.error?.message
   if (typeof message === 'string' && message.trim().length > 0) return message.trim()
   return fallback
-}
-
-function isAllowedImportFile(file: File): boolean {
-  return file.name.toLowerCase().endsWith('.csv')
 }
 
 function buildHeadUserOptions(headUsers: HeadUserOption[]): SelectFieldOption[] {
@@ -344,6 +455,9 @@ async function syncProgramsForDepartment(args: {
 
 export default function DepartmentsProgramsPage(): JSX.Element {
   const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const location = useRouterState({ select: (state) => state.location })
+  const searchImportSessionId = parseImportSessionId(location.search)
   const [searchTerm, setSearchTerm] = useState('')
   const debouncedSearch = useDebouncedValue(searchTerm, 250)
   const [majorDepartmentFilter, setMajorDepartmentFilter] = useState('all')
@@ -361,52 +475,61 @@ export default function DepartmentsProgramsPage(): JSX.Element {
   const [majorDepartmentSearch, setMajorDepartmentSearch] = useState('')
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
-  const [expandedImportDepartmentCodes, setExpandedImportDepartmentCodes] = useState<string[]>([])
+  const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
+  const selectedMajorDepartmentId =
+    majorDepartmentFilter !== 'all' ? Number.parseInt(majorDepartmentFilter, 10) : null
+  const setupQueryKey = useMemo(
+    () => [...QUERY_KEY, debouncedSearch, majorDepartmentFilter, page, pageSize] as const,
+    [debouncedSearch, majorDepartmentFilter, page, pageSize],
+  )
 
   const setupQuery = useQuery({
-    queryKey: QUERY_KEY,
-    queryFn: listDepartmentsPrograms,
+    queryKey: setupQueryKey,
+    queryFn: () =>
+      listDepartmentsPrograms({
+        q: debouncedSearch,
+        majorDepartmentId: Number.isInteger(selectedMajorDepartmentId)
+          ? selectedMajorDepartmentId
+          : null,
+        page,
+        pageSize,
+      }),
+    placeholderData: keepPreviousData,
     retry: false,
-    refetchOnMount: 'always',
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+    ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
 
   const departments = setupQuery.data?.departments ?? EMPTY_DEPARTMENTS
   const majorDepartments = setupQuery.data?.majorDepartments ?? EMPTY_MAJOR_DEPARTMENTS
   const headUsers = setupQuery.data?.headUsers ?? EMPTY_HEAD_USERS
 
-  const filteredDepartments = useMemo(() => {
-    const term = debouncedSearch.trim().toLowerCase()
-    return departments.filter((department) => {
-      const matchesMajor =
-        majorDepartmentFilter === 'all' ||
-        String(department.majorDepartmentId) === majorDepartmentFilter
-      if (!matchesMajor) return false
-      if (!term) return true
-      const haystacks = [
-        department.name,
-        department.shortName ?? '',
-        department.majorDepartmentName,
-        department.headDisplayName ?? '',
-        ...department.programs.flatMap((program) => [program.name, program.programCode]),
-      ]
-      return haystacks.some((value) => value.toLowerCase().includes(term))
-    })
-  }, [debouncedSearch, departments, majorDepartmentFilter])
-
   useEffect(() => {
     setPage(1)
   }, [debouncedSearch, majorDepartmentFilter])
 
-  const totalPages = Math.max(1, Math.ceil(filteredDepartments.length / pageSize))
-  const safePage = Math.min(page, totalPages)
-  const pagedDepartments = filteredDepartments.slice((safePage - 1) * pageSize, safePage * pageSize)
+  const hasActiveTableFilters = searchTerm.trim().length > 0 || majorDepartmentFilter !== 'all'
 
-  const refreshData = async (): Promise<DepartmentsProgramsResponse> => {
-    const result = await queryClient.invalidateQueries({ queryKey: QUERY_KEY })
-    void result
-    return queryClient.fetchQuery({ queryKey: QUERY_KEY, queryFn: listDepartmentsPrograms })
+  useEffect(() => {
+    if (searchImportSessionId == null) return
+    setImportState((current) => ({
+      ...current,
+      open: true,
+      step: 'analyze',
+      sessionId: searchImportSessionId,
+      error: null,
+    }))
+    const searchObject = searchToObject(location.search)
+    delete searchObject.importSessionId
+    void navigate({ to: location.pathname, search: searchObject, replace: true })
+  }, [location.pathname, location.search, navigate, searchImportSessionId])
+
+  const pagedDepartments = departments
+
+  const refreshData = async (): Promise<void> => {
+    await queryClient.refetchQueries({
+      queryKey: setupQueryKey,
+      exact: true,
+    })
   }
 
   const saveDialogMutation = useMutation({
@@ -512,6 +635,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshData()
+      await refreshUniversitySetupReadiness(queryClient)
       toast.success('Departments and programs updated.')
       setDialogState(emptyDialogState())
     },
@@ -536,25 +660,28 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshData()
-      toast.success('Record deleted.')
+      await refreshUniversitySetupReadiness(queryClient)
+      toast.success('Record archived.')
       setDeleteTarget(null)
     },
     onError: (error) => {
-      toast.error(resolveApiErrorMessage(error, 'Unable to delete the selected record.'))
+      toast.error(resolveApiErrorMessage(error, 'Unable to archive the selected record.'))
     },
   })
 
   const saveMajorDepartmentMutation = useMutation({
     mutationFn: async () => {
-      const payload = {
-        name: majorDepartmentManagement.form.name.trim(),
-        shortName: majorDepartmentManagement.form.shortName.trim(),
-      }
-      if (!payload.name) {
+      const name = majorDepartmentManagement.form.name.trim()
+      const shortName = majorDepartmentManagement.form.shortName.trim()
+      if (!name) {
         throw new Error('Major department name is required.')
       }
-      if (!payload.shortName) {
+      if (!shortName) {
         throw new Error('Major department code is required.')
+      }
+      const payload = {
+        name,
+        shortName,
       }
       if (majorDepartmentManagement.form.id != null) {
         return updateMajorDepartment(majorDepartmentManagement.form.id, payload)
@@ -563,6 +690,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     },
     onSuccess: async () => {
       await refreshData()
+      await refreshUniversitySetupReadiness(queryClient)
       toast.success(
         majorDepartmentManagement.form.id != null
           ? 'Major department updated.'
@@ -586,18 +714,35 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       if (importState.file == null) {
         throw new Error('Choose a CSV file to analyze.')
       }
-      if (!isAllowedImportFile(importState.file)) {
-        throw new Error('Upload a CSV file that matches the departments and programs template.')
+      if (importState.sessionId != null) {
+        if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+          throw new Error(
+            'Discard the current review session or wait for it to finish before analyzing a different file.',
+          )
+        }
+        await discardDepartmentsProgramsImportSession(importState.sessionId)
+      }
+      const validation = validateUniversitySetupImportFile('departments-programs', importState.file)
+      if (!validation.ok) {
+        throw new Error(validation.error)
       }
       return analyzeDepartmentsProgramsImport(importState.file)
     },
-    onSuccess: (analysis) => {
+    onSuccess: (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
       setImportState((current) => ({
         ...current,
         step: 'analyze',
-        analysis,
+        sessionId: session.sessionId,
         error: null,
+        rowPage: 1,
       }))
+      void refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeSourceData: false,
+        includeReadiness: true,
+      })
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to analyze the import file.'
@@ -610,35 +755,54 @@ export default function DepartmentsProgramsPage(): JSX.Element {
 
   const applyImportMutation = useMutation({
     mutationFn: async () => {
-      const analysis = importState.analysis
-      if (analysis == null) {
+      if (importState.sessionId == null) {
         throw new Error('Analyze the CSV file before importing.')
       }
       return applyDepartmentsProgramsImport({
+        sessionId: importState.sessionId,
         duplicateMode: importState.duplicateMode,
-        rows: analysis.rows.map((row) => ({
-          rowNumber: row.rowNumber,
-          rowType: row.rowType,
-          entityCode: row.entityCode,
-          entityName: row.entityName,
-          majorDepartmentAlias: row.majorDepartmentAlias,
-          departmentAlias: row.departmentAlias,
-        })),
       })
     },
-    onSuccess: async (summary) => {
-      await refreshData()
-      toast.success(
-        [
-          `${summary.departmentsCreated} departments created`,
-          `${summary.departmentsUpdated} updated`,
-          `${summary.departmentsSkipped} skipped`,
-          `${summary.programsCreated} programs created`,
-          `${summary.programsUpdated} updated`,
-          `${summary.programsSkipped} skipped`,
-        ].join(' • '),
-      )
+    onSuccess: async (session) => {
+      queryClient.setQueryData([...QUERY_KEY, 'import', 'session', session.sessionId], session)
+      if (isUniversitySetupImportPending(session.status)) {
+        setBackgroundImportSessionId(session.sessionId)
+      }
+      const summary = session.result
       setImportState(emptyImportState())
+      setImportDragging(false)
+      if (summary) {
+        await refreshData()
+        await refreshUniversitySetupImportViews({
+          queryClient,
+          sourceQueryKey: QUERY_KEY,
+          includeReadiness: true,
+        })
+        toast.success(
+          [
+            `${summary.majorDepartmentsCreated} major departments created`,
+            `${summary.majorDepartmentsUpdated} updated`,
+            `${summary.majorDepartmentsSkipped} skipped`,
+            `${summary.departmentsCreated} departments created`,
+            `${summary.departmentsUpdated} updated`,
+            `${summary.departmentsSkipped} skipped`,
+            `${summary.programsCreated} programs created`,
+            `${summary.programsUpdated} updated`,
+            `${summary.programsSkipped} skipped`,
+            `${summary.headUsersCreated} heads created`,
+            `${summary.headUsersUpdated} heads updated`,
+            `${summary.headUsersSkipped} heads skipped`,
+          ].join(' • '),
+        )
+      } else {
+        void refreshUniversitySetupImportViews({
+          queryClient,
+          sourceQueryKey: QUERY_KEY,
+          includeSourceData: false,
+          includeReadiness: true,
+        })
+        toast.success('Departments and programs import queued.')
+      }
     },
     onError: (error) => {
       const fallback = error instanceof Error ? error.message : 'Unable to apply the import.'
@@ -663,81 +827,170 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       [item.name, item.shortName ?? ''].some((value) => value.toLowerCase().includes(query)),
     )
   }, [majorDepartmentSearch, majorDepartments])
-  const importAnalysis = importState.analysis
+  const importSessionQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
+    queryFn: () => getDepartmentsProgramsImportSession(importState.sessionId as number),
+    enabled: importState.open && importState.sessionId != null,
+    refetchInterval: (query) => {
+      const session = query.state.data as DepartmentsProgramsImportSession | undefined
+      if (!session) return false
+      return session.status === 'analysis_queued' ||
+        session.status === 'analyzing' ||
+        session.status === 'apply_queued' ||
+        session.status === 'applying'
+        ? 2000
+        : false
+    },
+  })
+  useUniversitySetupImportCompletionRefresh({
+    sessionId: backgroundImportSessionId,
+    sourceQueryKey: QUERY_KEY,
+    sessionQueryKeyPrefix: [...QUERY_KEY, 'import', 'session'],
+    getSession: getDepartmentsProgramsImportSession,
+    onSettled: () => setBackgroundImportSessionId(null),
+  })
+  const importRowsQuery = useQuery({
+    queryKey: [
+      ...QUERY_KEY,
+      'import',
+      'rows',
+      importState.sessionId,
+      importState.rowPage,
+      importState.rowPageSize,
+      importState.rowStatusFilter,
+      importState.rowTypeFilter,
+    ],
+    queryFn: () =>
+      listDepartmentsProgramsImportRows({
+        sessionId: importState.sessionId as number,
+        page: importState.rowPage,
+        pageSize: importState.rowPageSize,
+        status: importState.rowStatusFilter,
+        rowType: importState.rowTypeFilter,
+      }),
+    enabled:
+      importState.open &&
+      importState.sessionId != null &&
+      importSessionQuery.data?.hasStagedRows === true &&
+      importSessionQuery.data.status !== 'analysis_queued' &&
+      importSessionQuery.data.status !== 'analyzing',
+    placeholderData: keepPreviousData,
+  })
+  const canLoadImportIssueRows = importSessionQuery.data?.hasStagedRows === true
+  const importSession = importSessionQuery.data
+  const importRowsData = importRowsQuery.data?.rows
+  const importRows = useMemo(() => importRowsData ?? [], [importRowsData])
   const importHasBlockingErrors =
-    importAnalysis != null &&
-    (importAnalysis.errorCount > 0 || importAnalysis.globalErrors.length > 0)
-  const importDepartmentNameByAlias = useMemo(() => {
-    const entries = new Map<string, string>()
-    for (const row of importAnalysis?.rows ?? []) {
-      if (row.rowType !== 'department') continue
-      const alias = row.entityCode.trim().toLowerCase()
-      if (!alias) continue
-      entries.set(alias, row.entityName)
-    }
-    return entries
-  }, [importAnalysis])
-  const importRowsGroupedForDisplay = useMemo(() => {
-    const rows = importAnalysis?.rows ?? []
-    const grouped: Array<
-      | {
-          kind: 'department'
-          key: string
-          row: (typeof rows)[number]
-          programs: (typeof rows)[number][]
-        }
-      | {
-          kind: 'program'
-          key: string
-          row: (typeof rows)[number]
-        }
-    > = []
-    const departmentIndexes = new Map<string, number>()
+    importSession != null && (importSession.errorCount > 0 || importSession.globalErrors.length > 0)
+  const importStatusErrorMessage = importSessionQuery.isError
+    ? resolveApiErrorMessage(importSessionQuery.error, 'Unable to refresh import status.')
+    : null
+  const importIsPending = isUniversitySetupImportPending(importSession?.status)
+  const importShowsReviewSurface = shouldShowUniversitySetupImportReviewSurface(importSession)
+  const importNeedsStatusPanel =
+    importSessionQuery.isLoading ||
+    importSessionQuery.isError ||
+    importSession == null ||
+    importIsPending ||
+    importSession.status === 'apply_failed' ||
+    importSession.status === 'expired' ||
+    (importSession.status === 'analysis_failed' && !importShowsReviewSurface)
+  const importCanApply = importSession?.status === 'ready_for_apply' && !importHasBlockingErrors
+  const importDialogDirty =
+    importState.open && (importState.file != null || importState.sessionId != null)
+  const importCanKeepForLater = importState.sessionId != null
+  const importCanDiscard =
+    importState.sessionId == null || isUniversitySetupImportDiscardable(importSession?.status)
+  const uploadStepHasReviewSession = importState.sessionId != null
+  const importIssueSummaryQuery = useQuery({
+    queryKey: [...QUERY_KEY, 'import', 'rows', importState.sessionId, 'issue-summary'],
+    queryFn: () =>
+      listDepartmentsProgramsImportRows({
+        sessionId: importState.sessionId as number,
+        page: 1,
+        pageSize: 25,
+        status: 'issue',
+        rowType: 'all',
+      }),
+    enabled:
+      importState.open &&
+      importState.step === 'analyze' &&
+      importState.sessionId != null &&
+      canLoadImportIssueRows &&
+      shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
+  })
+  const importIssueRows = useMemo<UniversitySetupImportIssueRow[]>(
+    () =>
+      (importIssueSummaryQuery.data?.rows ?? [])
+        .filter(
+          (row): row is typeof row & { status: 'warning' | 'error' } => row.status !== 'valid',
+        )
+        .map((row) => ({
+          rowNumber: row.rowNumber,
+          status: row.status,
+          messages: row.messages,
+        })),
+    [importIssueSummaryQuery.data?.rows],
+  )
 
-    for (const row of rows) {
-      if (row.rowType === 'department') {
-        const key = row.entityCode.trim().toLowerCase()
-        departmentIndexes.set(key, grouped.length)
-        grouped.push({
-          kind: 'department',
-          key,
-          row,
-          programs: [],
+  const discardImportMutation = useMutation({
+    mutationFn: async () => {
+      if (importState.sessionId == null) return
+      await discardDepartmentsProgramsImportSession(importState.sessionId)
+    },
+    onSuccess: async () => {
+      if (importState.sessionId != null) {
+        queryClient.removeQueries({
+          queryKey: [...QUERY_KEY, 'import', 'session', importState.sessionId],
         })
-        continue
+        queryClient.removeQueries({
+          queryKey: [...QUERY_KEY, 'import', 'rows', importState.sessionId],
+        })
       }
-
-      const parentKey = row.departmentAlias?.trim().toLowerCase() ?? ''
-      const parentIndex = departmentIndexes.get(parentKey)
-      if (parentIndex != null) {
-        const parent = grouped[parentIndex]
-        if (parent?.kind === 'department') {
-          parent.programs.push(row)
-          continue
-        }
-      }
-
-      grouped.push({
-        kind: 'program',
-        key: `${row.rowNumber}-${row.entityCode}`,
-        row,
+      setImportState(emptyImportState())
+      await refreshUniversitySetupImportViews({
+        queryClient,
+        sourceQueryKey: QUERY_KEY,
+        includeReadiness: true,
       })
-    }
+    },
+    onError: (error) => {
+      toast.error(resolveApiErrorMessage(error, 'Unable to discard this import review.'))
+    },
+  })
 
-    return grouped
-  }, [importAnalysis])
+  const closeImportDialog = () => {
+    setImportState(emptyImportState())
+  }
 
-  useEffect(() => {
-    if (!importAnalysis) {
-      setExpandedImportDepartmentCodes([])
+  const keepImportDraft = () => {
+    setImportState((current) => ({
+      ...current,
+      open: false,
+      error: null,
+    }))
+  }
+
+  const discardImportDraft = async () => {
+    if (importState.sessionId == null) {
+      closeImportDialog()
       return
     }
-    setExpandedImportDepartmentCodes(
-      importAnalysis.rows
-        .filter((row) => row.rowType === 'department')
-        .map((row) => row.entityCode.trim().toLowerCase()),
-    )
-  }, [importAnalysis])
+    if (!isUniversitySetupImportDiscardable(importSession?.status)) {
+      throw new Error('This import review cannot be discarded while processing is still active.')
+    }
+    await discardImportMutation.mutateAsync()
+  }
+
+  const importGuard = useUniversitySetupImportGuard({
+    isDirty: importDialogDirty,
+    canKeepForLater: importCanKeepForLater,
+    canDiscard: importCanDiscard,
+    isDiscarding: discardImportMutation.isPending,
+    onCloseClean: closeImportDialog,
+    onKeepForLater: keepImportDraft,
+    onDiscard: discardImportDraft,
+  })
 
   function openCreateDialog(): void {
     setDialogState(emptyDialogState())
@@ -798,12 +1051,6 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     )
   }
 
-  function toggleImportDepartment(code: string): void {
-    setExpandedImportDepartmentCodes((current) =>
-      current.includes(code) ? current.filter((item) => item !== code) : [...current, code],
-    )
-  }
-
   function updateProgramDraft(localId: string, field: 'name' | 'programCode', value: string): void {
     setDialogState((current) => ({
       ...current,
@@ -841,29 +1088,56 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       setImportState((current) => ({
         ...current,
         file: null,
-        analysis: null,
+        sessionId: null,
         step: 'select',
         error: null,
       }))
       return
     }
-    if (!isAllowedImportFile(file)) {
+    const validation = validateUniversitySetupImportFile('departments-programs', file)
+    if (!validation.ok) {
       setImportState((current) => ({
         ...current,
         file: null,
-        analysis: null,
+        sessionId: null,
         step: 'select',
-        error: 'Upload a CSV file that matches the departments and programs template.',
+        error: validation.error,
       }))
       return
     }
     setImportState((current) => ({
       ...current,
       file,
-      analysis: null,
+      sessionId: null,
       step: 'select',
       error: null,
     }))
+  }
+
+  async function openImportDialog(): Promise<void> {
+    if (importState.file != null || importState.sessionId != null) {
+      setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    try {
+      const activeSession = await getActiveDepartmentsProgramsImportSession()
+      if (activeSession != null) {
+        queryClient.setQueryData(
+          [...QUERY_KEY, 'import', 'session', activeSession.sessionId],
+          activeSession,
+        )
+        setImportState({
+          ...emptyImportState(),
+          open: true,
+          step: 'analyze',
+          sessionId: activeSession.sessionId,
+        })
+        return
+      }
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, 'Unable to restore the latest import draft.'))
+    }
+    setImportState((current) => ({ ...current, open: true }))
   }
 
   function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
@@ -874,6 +1148,12 @@ export default function DepartmentsProgramsPage(): JSX.Element {
     )?.click()
   }
 
+  function clearTableFilters(): void {
+    setSearchTerm('')
+    setMajorDepartmentFilter('all')
+    setPage(1)
+  }
+
   const visibleProgramDrafts = dialogState.programs.filter((draft) => !draft.removed)
 
   return (
@@ -881,21 +1161,17 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       <PageSectionIntro
         eyebrow="University setup"
         title="Departments & Programs"
-        description="Manage your live academic structure using departments, programs, and parent-department major labels from the database."
+        description="Manage departments, programs, and major departments."
       />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-muted-foreground">
           {setupQuery.isFetching
             ? 'Refreshing academic structure...'
-            : `${filteredDepartments.length} departments`}
+            : `${setupQuery.data?.pagination.totalItems ?? departments.length} departments`}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setImportState((current) => ({ ...current, open: true }))}
-          >
+          <Button type="button" variant="outline" onClick={() => void openImportDialog()}>
             <Upload className="mr-2 h-4 w-4" />
             Import
           </Button>
@@ -939,23 +1215,30 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <SelectField
               id="major-department-filter"
               label="Filter by major department"
+              labelClassName="sr-only"
               value={majorDepartmentFilter}
               onValueChange={setMajorDepartmentFilter}
               options={majorDepartmentFilterOptions}
-              placeholder="Select major department"
+              placeholder="All major departments"
             />
           </div>
         }
       />
 
       {setupQuery.isLoading ? (
-        <div className="flex min-h-64 items-center justify-center rounded-xl border border-border bg-card">
-          <Loader2 className="mr-3 h-5 w-5 animate-spin" />
-          Loading departments and programs...
+        <div className="rounded-xl border border-border bg-card shadow-sm">
+          <PageTableStateCard pageSize={pageSize}>
+            <div className="flex items-center justify-center text-sm text-foreground">
+              <Loader2 className="mr-3 h-5 w-5 animate-spin" />
+              Loading departments and programs...
+            </div>
+          </PageTableStateCard>
         </div>
       ) : setupQuery.isError ? (
-        <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-sm text-destructive">
-          {resolveApiErrorMessage(setupQuery.error, 'Unable to load departments and programs.')}
+        <div className="rounded-xl border border-destructive/30 bg-destructive/5 shadow-sm">
+          <PageTableStateCard pageSize={pageSize} className="text-center text-sm text-destructive">
+            {resolveApiErrorMessage(setupQuery.error, 'Unable to load departments and programs.')}
+          </PageTableStateCard>
         </div>
       ) : (
         <div className="rounded-xl border border-border bg-card shadow-sm">
@@ -968,19 +1251,29 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 <TableHead>Major Department</TableHead>
                 <TableHead>Department Head</TableHead>
                 <TableHead>Programs</TableHead>
-                <TableHead className="text-right">Actions</TableHead>
+                <TableHead className="w-[104px] text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {pagedDepartments.length === 0 ? (
-                <TableRow>
-                  <TableCell
-                    colSpan={7}
-                    className="py-10 text-center text-sm text-muted-foreground"
-                  >
-                    No departments matched your current filters.
-                  </TableCell>
-                </TableRow>
+                <PageTableMessageRow colSpan={7} pageSize={pageSize}>
+                  <OperationalDataEmptyState
+                    title={
+                      hasActiveTableFilters
+                        ? 'No departments match current filters'
+                        : 'No departments yet'
+                    }
+                    description={
+                      hasActiveTableFilters
+                        ? 'Clear search or filters to review more departments and programs.'
+                        : 'Add or import departments to build your academic structure.'
+                    }
+                    icon={<FileSpreadsheet className="size-5" aria-hidden="true" />}
+                    actionLabel={hasActiveTableFilters ? 'Clear filters' : 'Add Department'}
+                    actionVariant={hasActiveTableFilters ? 'outline' : 'default'}
+                    onAction={hasActiveTableFilters ? clearTableFilters : openCreateDialog}
+                  />
+                </PageTableMessageRow>
               ) : (
                 pagedDepartments.map((department) => {
                   const expanded = expandedDepartmentIds.includes(department.id)
@@ -1007,24 +1300,37 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                         <TableCell>{department.majorDepartmentName}</TableCell>
                         <TableCell>{department.headDisplayName ?? 'Unassigned'}</TableCell>
                         <TableCell>
-                          <Badge variant="secondary">{department.programs.length}</Badge>
+                          <span
+                            className={cn(
+                              'inline-flex items-center justify-center rounded-full bg-muted text-foreground tabular-nums',
+                              department.programs.length > 99
+                                ? 'size-9 text-[11px]'
+                                : 'size-8 text-sm',
+                            )}
+                          >
+                            {department.programs.length > 99
+                              ? '99+'
+                              : String(department.programs.length)}
+                          </span>
                         </TableCell>
-                        <TableCell>
-                          <div className="flex justify-end gap-2">
+                        <TableCell className="text-right">
+                          <div className="inline-flex items-center gap-1">
                             <Button
                               type="button"
-                              variant="outline"
+                              variant="ghost"
                               size="icon"
+                              className="h-8 w-8"
                               aria-label={`Edit department ${department.name}`}
                               onClick={() => openEditDialog(department)}
                             >
-                              <Pencil className="h-4 w-4" />
+                              <Pencil className="size-4" />
                             </Button>
                             <Button
                               type="button"
-                              variant="outline"
+                              variant="ghost"
                               size="icon"
-                              aria-label={`Delete department ${department.name}`}
+                              className="h-8 w-8"
+                              aria-label={`Archive department ${department.name}`}
                               onClick={() =>
                                 setDeleteTarget({
                                   kind: 'department',
@@ -1033,7 +1339,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                 })
                               }
                             >
-                              <Trash2 className="h-4 w-4" />
+                              <Trash2 className="size-4" />
                             </Button>
                           </div>
                         </TableCell>
@@ -1048,13 +1354,14 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                               <TableCell>
                                 <Badge variant="outline">Program</Badge>
                               </TableCell>
-                              <TableCell>
-                                <div className="flex justify-end gap-2">
+                              <TableCell className="text-right">
+                                <div className="inline-flex items-center gap-1">
                                   <Button
                                     type="button"
-                                    variant="outline"
+                                    variant="ghost"
                                     size="icon"
-                                    aria-label={`Delete program ${program.name}`}
+                                    className="h-8 w-8"
+                                    aria-label={`Archive program ${program.name}`}
                                     onClick={() =>
                                       setDeleteTarget({
                                         kind: 'program',
@@ -1063,7 +1370,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                       })
                                     }
                                   >
-                                    <Trash2 className="h-4 w-4" />
+                                    <Trash2 className="size-4" />
                                   </Button>
                                 </div>
                               </TableCell>
@@ -1074,34 +1381,56 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                   )
                 })
               )}
+              {pagedDepartments.length > 0
+                ? PageTableFillerRows({
+                    colSpan: 7,
+                    rowCount: pagedDepartments.length,
+                    pageSize,
+                  })
+                : null}
             </TableBody>
           </Table>
 
-          <div className="border-t border-border px-4 py-3">
-            <TablePagination
-              pagination={{
-                page: safePage,
-                pageSize,
-                totalItems: filteredDepartments.length,
-                totalPages,
-              }}
-              onPageChange={setPage}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize)
-                setPage(1)
-              }}
-              pageSizeOptions={PAGE_SIZE_OPTIONS}
-              showFirstLastButtons={false}
-              isUpdating={setupQuery.isFetching && !setupQuery.isLoading}
-            />
-          </div>
+          {shouldRenderTablePagination(
+            setupQuery.data?.pagination ?? {
+              page,
+              pageSize,
+              totalItems: 0,
+              totalPages: 1,
+            },
+          ) ? (
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={
+                  setupQuery.data?.pagination ?? {
+                    page,
+                    pageSize,
+                    totalItems: 0,
+                    totalPages: 1,
+                  }
+                }
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize)
+                  setPage(1)
+                }}
+                pageSizeOptions={PAGE_SIZE_OPTIONS}
+                showFirstLastButtons={false}
+                isUpdating={setupQuery.isFetching && !setupQuery.isLoading}
+              />
+            </div>
+          ) : null}
         </div>
       )}
 
       <Dialog
         open={importState.open}
         onOpenChange={(open) => {
-          setImportState((current) => (open ? { ...current, open: true } : emptyImportState()))
+          if (open) {
+            setImportState((current) => ({ ...current, open: true }))
+          } else {
+            importGuard.requestClose()
+          }
           setImportDragging(false)
         }}
       >
@@ -1110,63 +1439,107 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <div className="border-b px-6 py-5">
               <DialogTitle>Import Departments & Programs</DialogTitle>
               <DialogDescription className="mt-2">
-                Upload a CSV, review validation results, then import it into your live academic
-                structure.
+                Upload CSV, review results, then import your structure.
               </DialogDescription>
             </div>
           </DialogHeader>
+
+          <UniversitySetupImportStepIndicator
+            steps={[...IMPORT_STEPS]}
+            currentStep={importState.step}
+            onStepChange={(step) =>
+              setImportState((current) => ({ ...current, step: step as ImportStep }))
+            }
+            canNavigateToStep={(step) => step === 'select' || importState.sessionId != null}
+            ariaLabel="Departments and programs import steps"
+          />
 
           {importState.step === 'select' ? (
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
-                    <div className="flex items-start gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-primary/10 text-primary">
-                        <FileSpreadsheet className="size-5" />
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">CSV import format</p>
-                        <p className="text-sm text-muted-foreground">
-                          Use one row per department or program. The template already includes
-                          sample rows you can copy and replace with your own department and program
-                          names.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="mt-4 grid gap-3 rounded-lg border border-border bg-background p-4 text-sm text-muted-foreground md:grid-cols-2">
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">What each column means</p>
-                        <p>
-                          <span className="font-medium text-foreground">row_type</span>: use
-                          `department` for a department row or `program` for a program row.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">entity_code</span>: the
-                          short code for that department or program, like `COE` or `BSCE`.
-                        </p>
-                        <p>
-                          <span className="font-medium text-foreground">entity_name</span>: the full
-                          name that should appear in the system.
-                        </p>
-                      </div>
-                      <div className="space-y-2">
-                        <p className="font-medium text-foreground">Before you upload</p>
-                        <p>
-                          For department rows, fill in `major_department_alias` with an existing
-                          major department code, like `COL`.
-                        </p>
-                        <p>
-                          For program rows, leave `major_department_alias` blank and put the
-                          department code in `department_alias`, like `COE`.
-                        </p>
-                        <p>
-                          Keep the header row exactly as it is in the template, and save the file as
-                          CSV before uploading.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <UniversitySetupImportGuidanceCard
+                    summary="Use one row per major department, department, or program."
+                    columnEntries={[
+                      {
+                        label: 'row_type',
+                        content: (
+                          <>use stored values `major_department`, `department`, or `program`.</>
+                        ),
+                      },
+                      {
+                        label: 'code',
+                        content: (
+                          <>the short code for that department or program, like `COE` or `BSCE`.</>
+                        ),
+                      },
+                      {
+                        label: 'name',
+                        content: <>the full name that should appear in the system.</>,
+                      },
+                      {
+                        label: 'major_department_code',
+                        content: (
+                          <>
+                            for department rows, enter the parent major department code. Leave it
+                            blank for `major_department` and `program` rows.
+                          </>
+                        ),
+                      },
+                      {
+                        label: 'department_code',
+                        content: (
+                          <>
+                            for program rows, enter the parent department code. Leave it blank for
+                            `major_department` and `department` rows.
+                          </>
+                        ),
+                      },
+                      {
+                        label: 'head_*',
+                        content: (
+                          <>
+                            department rows can optionally set `head_school_id`, `head_first_name`,
+                            and `head_last_name`; old files may omit these columns and still import.
+                          </>
+                        ),
+                      },
+                    ]}
+                    beforeUploadEntries={[
+                      {
+                        content: (
+                          <>
+                            For `major_department` rows, keep parent-code columns and head columns
+                            blank.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            For department rows, fill in `major_department_code` with an existing or
+                            same-file major department code, like `COL`.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            For program rows, leave `major_department_code` blank, keep head columns
+                            blank, and put the department code in `department_code`, like `COE`.
+                          </>
+                        ),
+                      },
+                      {
+                        content: (
+                          <>
+                            Keep the header row exactly as it is in the template, and save the file
+                            as CSV before uploading.
+                          </>
+                        ),
+                      },
+                    ]}
+                  />
 
                   <div className="rounded-xl border border-border bg-card p-5 shadow-sm">
                     {!importState.file ? (
@@ -1209,7 +1582,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                               Click to upload or drag and drop
                             </p>
                             <p className="text-sm text-muted-foreground">
-                              CSV files only (Max. 10MB)
+                              {getUniversitySetupImportHelperText('departments-programs')}
                             </p>
                           </div>
                           <Button type="button" variant="outline">
@@ -1269,44 +1642,35 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     ) : null}
                   </div>
 
-                  <div className="flex items-center justify-between rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex items-center gap-3">
-                      <div className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground">
-                        <Download className="size-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-semibold text-foreground">Need a template?</p>
-                        <p className="text-xs text-muted-foreground">
-                          Download a beginner-friendly sample CSV with example department and
-                          program rows.
-                        </p>
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="text-primary"
-                      onClick={downloadDepartmentsProgramsTemplate}
-                    >
-                      Download Template
-                      <Download className="ml-2 size-4" />
-                    </Button>
-                  </div>
+                  <UniversitySetupTemplateDownloadCard
+                    description="Download sample CSV with example department and program rows."
+                    onClick={downloadDepartmentsProgramsTemplate}
+                  />
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button variant="outline" onClick={() => setImportState(emptyImportState())}>
+                <Button variant="outline" onClick={importGuard.requestClose}>
                   Cancel
                 </Button>
                 <Button
-                  onClick={() => analyzeImportMutation.mutate()}
-                  disabled={importState.file == null || analyzeImportMutation.isPending}
+                  onClick={() => {
+                    if (uploadStepHasReviewSession) {
+                      setImportState((current) => ({ ...current, step: 'analyze', error: null }))
+                      return
+                    }
+                    analyzeImportMutation.mutate()
+                  }}
+                  disabled={
+                    uploadStepHasReviewSession
+                      ? false
+                      : importState.file == null || analyzeImportMutation.isPending
+                  }
                 >
-                  {analyzeImportMutation.isPending ? (
+                  {!uploadStepHasReviewSession && analyzeImportMutation.isPending ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : null}
-                  Analyze File
+                  {uploadStepHasReviewSession ? 'Continue' : 'Analyze File'}
                 </Button>
               </DialogFooter>
             </>
@@ -1314,294 +1678,358 @@ export default function DepartmentsProgramsPage(): JSX.Element {
             <>
               <div className="min-h-0 overflow-y-auto px-6 py-6">
                 <div className="space-y-5">
-                  <div className="rounded-xl border border-border bg-muted/10 p-5">
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium text-foreground">Validation summary</p>
-                        <p className="text-sm text-muted-foreground">
-                          Review detected rows, duplicates, warnings, and blocking issues before you
-                          apply the import.
-                        </p>
-                      </div>
-                      <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
-                        {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
-                      </Badge>
-                    </div>
-
-                    <div className="mt-5 grid gap-3 sm:grid-cols-4">
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">ROWS DETECTED</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.rowsDetected ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">VALID ROWS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.validRows ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.warningCount ?? 0}
-                        </p>
-                      </div>
-                      <div className="rounded-lg border border-border bg-background px-4 py-3">
-                        <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
-                        <p className="mt-1 text-lg font-semibold text-foreground">
-                          {importAnalysis?.errorCount ?? 0}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {importAnalysis?.globalErrors.length ? (
-                    <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
-                      {importAnalysis.globalErrors.map((message) => (
-                        <p key={message}>{message}</p>
-                      ))}
-                    </div>
+                  {importNeedsStatusPanel ? (
+                    <UniversitySetupImportStatusPanel
+                      status={importSession?.status}
+                      isLoading={importSessionQuery.isLoading}
+                      isError={importSessionQuery.isError}
+                      errorMessage={
+                        importStatusErrorMessage ??
+                        importSession?.lastErrorMessage ??
+                        importSession?.globalErrors[0] ??
+                        null
+                      }
+                    />
                   ) : null}
-
-                  <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
-                    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <p className="font-medium text-foreground">Duplicate handling</p>
-                        <p className="text-sm text-muted-foreground">
-                          Existing departments or programs matched by code will follow one global
-                          action.
-                        </p>
-                      </div>
-                      <div className="w-full lg:w-72">
-                        <SelectField
-                          id="import-duplicate-mode"
-                          label="Duplicate mode"
-                          value={importState.duplicateMode}
-                          onValueChange={(value) =>
-                            setImportState((current) => ({
-                              ...current,
-                              duplicateMode: value as ImportDuplicateMode,
-                            }))
-                          }
-                          options={[
-                            { value: 'replace', label: 'Replace existing' },
-                            { value: 'skip', label: 'Skip duplicates' },
-                          ]}
-                          placeholder="Select duplicate mode"
-                        />
-                      </div>
-                    </div>
-                    <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-                      {importAnalysis?.duplicateMatches.length ? (
-                        <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
-                          <p className="font-medium text-foreground">
-                            {importAnalysis.duplicateMatches.length} duplicate match
-                            {importAnalysis.duplicateMatches.length === 1 ? '' : 'es'} detected
-                          </p>
-                          {importAnalysis.duplicateMatches.map((match) => (
-                            <p key={`${match.rowType}-${match.rowNumber}-${match.entityCode}`}>
-                              Row {match.rowNumber}: {match.entityCode} matches existing{' '}
-                              {match.rowType === 'department' ? 'department' : 'program'} "
-                              {match.existingName}".
+                  {!importNeedsStatusPanel ? (
+                    <>
+                      <div className="rounded-xl border border-border bg-muted/10 p-5">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <p className="font-medium text-foreground">Validation summary</p>
+                            <p className="text-sm text-muted-foreground">
+                              Review detected rows, duplicates, warnings, and blocking issues before
+                              you apply the import.
                             </p>
-                          ))}
+                          </div>
+                          <Badge variant={importHasBlockingErrors ? 'destructive' : 'secondary'}>
+                            {importHasBlockingErrors ? 'Action required' : 'Ready to import'}
+                          </Badge>
                         </div>
-                      ) : (
-                        <p>No duplicate department or program codes were found.</p>
-                      )}
-                    </div>
-                  </div>
 
-                  <div className="rounded-xl border border-border bg-card shadow-sm">
-                    <div className="max-h-[38vh] overflow-auto">
-                      <Table>
-                        <TableHeader>
-                          <TableRow>
-                            <TableHead className="w-12" />
-                            <TableHead>Row</TableHead>
-                            <TableHead>Type</TableHead>
-                            <TableHead>Code</TableHead>
-                            <TableHead>Name</TableHead>
-                            <TableHead>Status</TableHead>
-                            <TableHead>Notes</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {importRowsGroupedForDisplay.map((entry) => {
-                            if (entry.kind === 'program') {
-                              const row = entry.row
-                              const parentDepartmentName =
-                                row.departmentAlias != null
-                                  ? (importDepartmentNameByAlias.get(
-                                      row.departmentAlias.trim().toLowerCase(),
-                                    ) ?? row.departmentAlias)
-                                  : null
-                              return (
-                                <TableRow key={entry.key} className="bg-muted/20">
-                                  <TableCell />
-                                  <TableCell>{row.rowNumber}</TableCell>
-                                  <TableCell>
-                                    <Badge variant="outline">Program</Badge>
-                                  </TableCell>
-                                  <TableCell>{row.entityCode}</TableCell>
-                                  <TableCell>
-                                    <div className="pl-6">
-                                      <p className="font-medium text-foreground">
-                                        {row.entityName}
-                                      </p>
-                                      <p className="mt-1 text-xs text-muted-foreground">
-                                        Under {parentDepartmentName}
-                                      </p>
-                                    </div>
-                                  </TableCell>
-                                  <TableCell>
-                                    <Badge
-                                      variant={
-                                        row.status === 'error'
-                                          ? 'destructive'
-                                          : row.status === 'warning'
-                                            ? 'secondary'
-                                            : 'outline'
-                                      }
-                                    >
-                                      {row.status}
-                                    </Badge>
-                                  </TableCell>
-                                  <TableCell className="text-sm text-muted-foreground">
-                                    {row.messages.length
-                                      ? row.messages.join(' ')
-                                      : 'Ready to import.'}
-                                  </TableCell>
-                                </TableRow>
-                              )
-                            }
+                        <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              ROWS DETECTED
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.rowsDetected ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">
+                              VALID ROWS
+                            </p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.validRows ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">WARNINGS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.warningCount ?? 0}
+                            </p>
+                          </div>
+                          <div className="rounded-lg border border-border bg-background px-4 py-3">
+                            <p className="text-xs font-semibold text-muted-foreground">ERRORS</p>
+                            <p className="mt-1 text-lg font-semibold text-foreground">
+                              {importSession?.errorCount ?? 0}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
 
-                            const expanded = expandedImportDepartmentCodes.includes(entry.key)
-                            return (
-                              <Fragment key={entry.key}>
+                      <UniversitySetupImportIssueSummary
+                        rows={importIssueRows}
+                        totalRows={importIssueSummaryQuery.data?.pagination.totalItems}
+                      />
+
+                      {importSession?.globalErrors.length ? (
+                        <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+                          {importSession.globalErrors.map((message) => (
+                            <p key={message}>{message}</p>
+                          ))}
+                          {!canLoadImportIssueRows ? (
+                            <p className="mt-3">
+                              Row preview is unavailable because the file failed before rows could
+                              be staged. Fix the file and analyze again.
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+
+                      {importSession?.duplicateMatches.length ? (
+                        <div className="rounded-xl border border-border bg-card p-4 shadow-sm">
+                          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                            <div>
+                              <p className="font-medium text-foreground">Duplicate handling</p>
+                              <p className="text-sm text-muted-foreground">
+                                Existing major departments, departments, programs, or head users
+                                that match import rows will follow one global action.
+                              </p>
+                            </div>
+                            <div className="w-full lg:w-72">
+                              <SelectField
+                                id="import-duplicate-mode"
+                                label="Duplicate mode"
+                                value={importState.duplicateMode}
+                                onValueChange={(value) =>
+                                  setImportState((current) => ({
+                                    ...current,
+                                    duplicateMode: value as ImportDuplicateMode,
+                                  }))
+                                }
+                                options={[
+                                  { value: 'replace', label: 'Replace existing' },
+                                  { value: 'skip', label: 'Skip duplicates' },
+                                ]}
+                                placeholder="Select duplicate mode"
+                              />
+                            </div>
+                          </div>
+                          <div className="mt-4 rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
+                            <div className="max-h-40 space-y-2 overflow-y-auto pr-1">
+                              <p className="font-medium text-foreground">
+                                {importSession.duplicateMatches.length} duplicate match
+                                {importSession.duplicateMatches.length === 1 ? '' : 'es'} detected
+                              </p>
+                              {importSession.duplicateMatches.map((match) => (
+                                <p
+                                  key={`${match.rowType}-${match.duplicateKind}-${match.rowNumber}-${match.entityCode}`}
+                                >
+                                  Row {match.rowNumber}: {match.entityCode} matches existing{' '}
+                                  {getDuplicateKindLabel(match.duplicateKind)} "{match.existingName}
+                                  ".
+                                </p>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="rounded-xl border border-border bg-card shadow-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+                          <div className="text-sm text-muted-foreground">
+                            Review analyzed rows before importing.
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <StatusFilterDropdown
+                              value={importState.rowTypeFilter}
+                              options={[
+                                { value: 'all', label: 'All rows' },
+                                { value: 'major_department', label: 'Major departments' },
+                                { value: 'department', label: 'Departments' },
+                                { value: 'program', label: 'Programs' },
+                              ]}
+                              allValue="all"
+                              onValueChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowTypeFilter: value as ImportRowTypeFilter,
+                                  rowPage: 1,
+                                }))
+                              }
+                              triggerPlaceholder="Row type"
+                              allOptionLabel="All rows"
+                              ariaLabel="Filter import rows by row type"
+                            />
+                            <StatusFilterDropdown
+                              value={importState.rowStatusFilter}
+                              options={[
+                                { value: 'all', label: 'All rows' },
+                                { value: 'valid', label: 'Valid' },
+                                { value: 'warning', label: 'Warnings' },
+                                { value: 'error', label: 'Errors' },
+                                { value: 'issue', label: 'Issues only' },
+                              ]}
+                              allValue="all"
+                              onValueChange={(value) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowStatusFilter: value as ImportRowStatusFilter,
+                                  rowPage: 1,
+                                }))
+                              }
+                              triggerPlaceholder="Row status"
+                              allOptionLabel="All rows"
+                              ariaLabel="Filter import rows by status"
+                            />
+                          </div>
+                        </div>
+                        <div className="max-h-[38vh] overflow-auto">
+                          <Table>
+                            <TableHeader>
+                              <TableRow>
+                                <TableHead>Row</TableHead>
+                                <TableHead>Type</TableHead>
+                                <TableHead>Code</TableHead>
+                                <TableHead>Name</TableHead>
+                                <TableHead>Status</TableHead>
+                                <TableHead>Notes</TableHead>
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {importRowsQuery.isLoading ? (
                                 <TableRow>
-                                  <TableCell>
-                                    {entry.programs.length > 0 ? (
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label={`${expanded ? 'Collapse' : 'Expand'} ${entry.row.entityName}`}
-                                        onClick={() => toggleImportDepartment(entry.key)}
-                                      >
-                                        {expanded ? (
-                                          <ChevronDown className="h-4 w-4" />
-                                        ) : (
-                                          <ChevronRight className="h-4 w-4" />
-                                        )}
-                                      </Button>
-                                    ) : null}
-                                  </TableCell>
-                                  <TableCell>{entry.row.rowNumber}</TableCell>
-                                  <TableCell>
-                                    <Badge variant="secondary">Department</Badge>
-                                  </TableCell>
-                                  <TableCell>{entry.row.entityCode}</TableCell>
-                                  <TableCell>
-                                    <div>
-                                      <p className="font-medium text-foreground">
-                                        {entry.row.entityName}
-                                      </p>
-                                      <p className="mt-1 text-xs text-muted-foreground">
-                                        {entry.programs.length} linked program
-                                        {entry.programs.length === 1 ? '' : 's'}
-                                      </p>
-                                    </div>
-                                  </TableCell>
-                                  <TableCell>
-                                    <Badge
-                                      variant={
-                                        entry.row.status === 'error'
-                                          ? 'destructive'
-                                          : entry.row.status === 'warning'
-                                            ? 'secondary'
-                                            : 'outline'
-                                      }
-                                    >
-                                      {entry.row.status}
-                                    </Badge>
-                                  </TableCell>
-                                  <TableCell className="text-sm text-muted-foreground">
-                                    {entry.row.messages.length
-                                      ? entry.row.messages.join(' ')
-                                      : 'Ready to import.'}
+                                  <TableCell
+                                    colSpan={6}
+                                    className="p-6 text-center text-sm text-muted-foreground"
+                                  >
+                                    Loading review rows...
                                   </TableCell>
                                 </TableRow>
-                                {expanded
-                                  ? entry.programs.map((row) => (
-                                      <TableRow
-                                        key={`${row.rowType}-${row.rowNumber}-${row.entityCode}`}
-                                        className="bg-muted/20"
+                              ) : importRowsQuery.isError ? (
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={6}
+                                    className="p-6 text-center text-sm text-destructive"
+                                  >
+                                    {resolveApiErrorMessage(
+                                      importRowsQuery.error,
+                                      'Unable to load import review rows.',
+                                    )}
+                                  </TableCell>
+                                </TableRow>
+                              ) : importRows.length === 0 ? (
+                                <TableRow>
+                                  <TableCell
+                                    colSpan={6}
+                                    className="p-6 text-center text-sm text-muted-foreground"
+                                  >
+                                    No rows match selected review filters.
+                                  </TableCell>
+                                </TableRow>
+                              ) : (
+                                importRows.map((row) => (
+                                  <TableRow
+                                    key={`${row.rowType}-${row.rowNumber}-${row.entityCode}`}
+                                  >
+                                    <TableCell>{row.rowNumber}</TableCell>
+                                    <TableCell>
+                                      <Badge
+                                        variant={
+                                          row.rowType === 'department'
+                                            ? 'secondary'
+                                            : row.rowType === 'major_department'
+                                              ? 'default'
+                                              : 'outline'
+                                        }
                                       >
-                                        <TableCell />
-                                        <TableCell>{row.rowNumber}</TableCell>
-                                        <TableCell>
-                                          <Badge variant="outline">Program</Badge>
-                                        </TableCell>
-                                        <TableCell>{row.entityCode}</TableCell>
-                                        <TableCell>
-                                          <div className="pl-6">
-                                            <p className="font-medium text-foreground">
-                                              {row.entityName}
-                                            </p>
-                                            <p className="mt-1 text-xs text-muted-foreground">
-                                              Under {entry.row.entityName}
-                                            </p>
-                                          </div>
-                                        </TableCell>
-                                        <TableCell>
-                                          <Badge
-                                            variant={
-                                              row.status === 'error'
-                                                ? 'destructive'
-                                                : row.status === 'warning'
-                                                  ? 'secondary'
-                                                  : 'outline'
-                                            }
-                                          >
-                                            {row.status}
-                                          </Badge>
-                                        </TableCell>
-                                        <TableCell className="text-sm text-muted-foreground">
-                                          {row.messages.length
-                                            ? row.messages.join(' ')
-                                            : 'Ready to import.'}
-                                        </TableCell>
-                                      </TableRow>
-                                    ))
-                                  : null}
-                              </Fragment>
-                            )
-                          })}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  </div>
+                                        {getImportRowTypeLabel(row.rowType)}
+                                      </Badge>
+                                    </TableCell>
+                                    <TableCell>{row.entityCode}</TableCell>
+                                    <TableCell>
+                                      <div>
+                                        <p className="font-medium text-foreground">
+                                          {row.entityName}
+                                        </p>
+                                        {row.rowType === 'major_department' ? (
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            Parent label row
+                                          </p>
+                                        ) : row.rowType === 'program' ? (
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            {row.departmentAlias
+                                              ? `Under ${row.departmentAlias}`
+                                              : 'No department alias'}
+                                          </p>
+                                        ) : row.majorDepartmentAlias ? (
+                                          <p className="mt-1 text-xs text-muted-foreground">
+                                            Under {row.majorDepartmentAlias}
+                                            {row.headSchoolId ? ` · Head ${row.headSchoolId}` : ''}
+                                          </p>
+                                        ) : null}
+                                      </div>
+                                    </TableCell>
+                                    <TableCell>
+                                      <Badge
+                                        variant={
+                                          row.status === 'error'
+                                            ? 'destructive'
+                                            : row.status === 'warning'
+                                              ? 'secondary'
+                                              : 'outline'
+                                        }
+                                      >
+                                        {row.status}
+                                      </Badge>
+                                    </TableCell>
+                                    <TableCell className="text-sm text-muted-foreground">
+                                      {row.messages.length
+                                        ? row.messages.join(' ')
+                                        : 'Ready to import.'}
+                                    </TableCell>
+                                  </TableRow>
+                                ))
+                              )}
+                            </TableBody>
+                          </Table>
+                        </div>
+                        {shouldRenderTablePagination(
+                          importRowsQuery.data?.pagination ?? {
+                            page: importState.rowPage,
+                            pageSize: importState.rowPageSize,
+                            totalItems: 0,
+                            totalPages: 1,
+                          },
+                        ) ? (
+                          <div className="border-t border-border px-4 py-3">
+                            <TablePagination
+                              pagination={
+                                importRowsQuery.data?.pagination ?? {
+                                  page: importState.rowPage,
+                                  pageSize: importState.rowPageSize,
+                                  totalItems: 0,
+                                  totalPages: 1,
+                                }
+                              }
+                              onPageChange={(nextPage) =>
+                                setImportState((current) => ({ ...current, rowPage: nextPage }))
+                              }
+                              onPageSizeChange={(nextPageSize) =>
+                                setImportState((current) => ({
+                                  ...current,
+                                  rowPage: 1,
+                                  rowPageSize: nextPageSize,
+                                }))
+                              }
+                              pageSizeOptions={PAGE_SIZE_OPTIONS}
+                              showFirstLastButtons={false}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    </>
+                  ) : null}
                 </div>
               </div>
 
               <DialogFooter className="border-t px-6 py-4 sm:justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    setImportState((current) => ({
-                      ...current,
-                      step: 'select',
-                    }))
-                  }
-                >
-                  <ChevronLeft className="mr-2 h-4 w-4" />
-                  Back
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="outline"
+                    onClick={() => void importGuard.requestDiscardConfirmation()}
+                    disabled={!importCanDiscard || discardImportMutation.isPending}
+                  >
+                    Discard Review
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      setImportState((current) => ({
+                        ...current,
+                        step: 'select',
+                      }))
+                    }
+                  >
+                    <ChevronLeft className="mr-2 h-4 w-4" />
+                    Back
+                  </Button>
+                </div>
                 <Button
                   onClick={() => applyImportMutation.mutate()}
-                  disabled={importHasBlockingErrors || applyImportMutation.isPending}
+                  disabled={!importCanApply || applyImportMutation.isPending}
                 >
                   {applyImportMutation.isPending ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -1613,6 +2041,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
           )}
         </DialogContent>
       </Dialog>
+      {importGuard.dialog}
 
       <Dialog
         open={majorDepartmentManagement.open}
@@ -1701,7 +2130,7 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                aria-label={`Delete major department ${majorDepartment.name}`}
+                                aria-label={`Archive major department ${majorDepartment.name}`}
                                 onClick={() =>
                                   setDeleteTarget({
                                     kind: 'major_department',
@@ -1721,21 +2150,28 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 </TableBody>
               </Table>
 
-              <div className="border-t border-border px-4 py-3">
-                <TablePagination
-                  pagination={{
-                    page: 1,
-                    pageSize: 5,
-                    totalItems: filteredMajorDepartments.length,
-                    totalPages: Math.max(1, Math.ceil(filteredMajorDepartments.length / 5)),
-                  }}
-                  onPageChange={() => undefined}
-                  onPageSizeChange={() => undefined}
-                  pageSizeOptions={[5]}
-                  showFirstLastButtons={false}
-                  disabled
-                />
-              </div>
+              {shouldRenderTablePagination({
+                page: 1,
+                pageSize: 5,
+                totalItems: filteredMajorDepartments.length,
+                totalPages: Math.max(1, Math.ceil(filteredMajorDepartments.length / 5)),
+              }) ? (
+                <div className="border-t border-border px-4 py-3">
+                  <TablePagination
+                    pagination={{
+                      page: 1,
+                      pageSize: 5,
+                      totalItems: filteredMajorDepartments.length,
+                      totalPages: Math.max(1, Math.ceil(filteredMajorDepartments.length / 5)),
+                    }}
+                    onPageChange={() => undefined}
+                    onPageSizeChange={() => undefined}
+                    pageSizeOptions={[5]}
+                    showFirstLastButtons={false}
+                    disabled
+                  />
+                </div>
+              ) : null}
             </div>
 
             <p className="text-sm text-muted-foreground">
@@ -1863,36 +2299,16 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                 ? 'Edit Department & Programs'
                 : 'Add Academic Structure'}
             </DialogTitle>
-            <DialogDescription>
-              {dialogState.mode === 'edit'
-                ? 'Update the department details and keep its programs aligned with the database.'
-                : 'Create departments and programs using the live university-setup API.'}
-            </DialogDescription>
+            <DialogDescription>{getAddStructureDialogDescription(dialogState)}</DialogDescription>
           </DialogHeader>
 
           {dialogState.mode === 'add' && dialogState.setupType == null ? (
             <div className="grid gap-3 md:grid-cols-3">
-              {[
-                {
-                  value: 'departments' as const,
-                  label: 'Departments',
-                  description: 'Create a child department under an existing major department.',
-                },
-                {
-                  value: 'programs' as const,
-                  label: 'Programs',
-                  description: 'Add one or more programs under an existing department.',
-                },
-                {
-                  value: 'departments_and_programs' as const,
-                  label: 'Departments & Programs',
-                  description: 'Create a department and its programs together.',
-                },
-              ].map((option) => (
+              {ADD_STRUCTURE_OPTIONS.map((option) => (
                 <button
                   key={option.value}
                   type="button"
-                  className="rounded-xl border border-border bg-card p-4 text-left shadow-sm transition hover:border-primary"
+                  className="flex min-h-36 flex-col justify-between rounded-xl border border-border bg-card px-5 py-4 text-left transition-colors hover:border-foreground/20 hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   onClick={() =>
                     setDialogState((current) => ({
                       ...current,
@@ -1904,8 +2320,15 @@ export default function DepartmentsProgramsPage(): JSX.Element {
                     }))
                   }
                 >
-                  <div className="font-medium">{option.label}</div>
-                  <p className="mt-2 text-sm text-muted-foreground">{option.description}</p>
+                  <div className="space-y-3">
+                    <div className="text-lg font-semibold leading-none text-foreground">
+                      {option.label}
+                    </div>
+                    <p className="max-w-[18ch] text-sm leading-6 text-muted-foreground">
+                      {option.description}
+                    </p>
+                  </div>
+                  <div className="pt-4 text-sm font-medium text-foreground">Choose</div>
                 </button>
               ))}
             </div>
@@ -2047,6 +2470,25 @@ export default function DepartmentsProgramsPage(): JSX.Element {
           )}
 
           <DialogFooter>
+            {dialogState.mode === 'add' && dialogState.setupType != null ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() =>
+                  setDialogState((current) => ({
+                    ...current,
+                    setupType: null,
+                    selectedDepartmentId: '',
+                    form: emptyDepartmentForm(),
+                    programs: [],
+                  }))
+                }
+                disabled={saveDialogMutation.isPending}
+              >
+                <ChevronLeft className="mr-2 size-4" />
+                Back
+              </Button>
+            ) : null}
             <Button
               type="button"
               variant="outline"
@@ -2083,11 +2525,11 @@ export default function DepartmentsProgramsPage(): JSX.Element {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Delete Record</DialogTitle>
+            <DialogTitle>Archive Record</DialogTitle>
             <DialogDescription>
               {deleteTarget == null
                 ? ''
-                : `Delete ${deleteTarget.label}? This change is persisted immediately.`}
+                : `Archive ${deleteTarget.label}? This record will be removed from active setup lists.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -2108,10 +2550,10 @@ export default function DepartmentsProgramsPage(): JSX.Element {
               {deleteMutation.isPending ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Deleting
+                  Archiving
                 </>
               ) : (
-                'Delete'
+                'Archive'
               )}
             </Button>
           </DialogFooter>

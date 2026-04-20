@@ -68,10 +68,11 @@ QA_TEMPLATE_CODES: Final = {
     IntendedEvaluator.DEPARTMENT_HEAD: 'UCLM-QA-EVAL-DEPARTMENT-HEAD',
 }
 QA_USERNAMES: Final = {
-    'student': 'uclm.maria.santos',
-    'department_head': 'uclm.carmen.flores',
-    'faculty_primary': 'uclm.luis.ramirez',
-    'faculty_secondary': 'uclm.patricia.gomez',
+    'student': 'uclm-23210792',
+    'student_secondary': 'uclm-23232457',
+    'department_head': 'uclm-0201242',
+    'faculty_primary': 'uclm-0202118',
+    'faculty_secondary': 'uclm-02018105',
     'admin': 'uclm.helen.bautista',
 }
 QA_OFFERINGS: Final = (
@@ -252,14 +253,14 @@ async def seed_evaluator_execution_qa(
             role='student',
             user_id=users['student'].id,
             username=users['student'].username,
-            password='Passw0rd!',
+            password='uclm-23210792',
             display_name=_display_name(users['student']),
         ),
         SeededAccountSummary(
             role='department_head',
             user_id=users['department_head'].id,
             username=users['department_head'].username,
-            password='LeadTeam6!',
+            password='uclm-0201242',
             display_name=_display_name(users['department_head']),
         ),
         SeededAccountSummary(
@@ -350,7 +351,7 @@ async def _ensure_department(
         await session.execute(
             select(MajorDepartment).where(
                 MajorDepartment.university_id == university_id,
-                MajorDepartment.code == 'COL',
+                MajorDepartment.code == 'CL',
             )
         )
     ).scalar_one_or_none()
@@ -358,7 +359,7 @@ async def _ensure_department(
         major_department = MajorDepartment(
             university_id=university_id,
             name='College',
-            code='COL',
+            code='CL',
         )
         session.add(major_department)
         await session.flush()

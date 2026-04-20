@@ -23,6 +23,7 @@ This note summarizes the current shipped behavior of the Evaluation Assignment m
 - `GET /api/v1/evaluations/templates/{templateId}/usage`
 - `GET /api/v1/notifications`
 - `POST /api/v1/notifications/{notificationId}/acknowledge`
+- `POST /api/v1/notifications/acknowledge-all`
 
 Removed endpoints:
 
@@ -57,7 +58,7 @@ Removed endpoints:
 - Restore is allowed only for pre-start archived assignments with no downstream evaluation activity.
 - Scheduler-backed jobs still advance assignments from `scheduled -> active -> ended`.
 - While the Assignment workspace is open, the list, KPI summary, and open detail view auto-refresh on a short polling interval so worker-driven lifecycle changes appear without a manual browser refresh.
-- Activation still materializes evaluator tasks using the same backend-owned eligibility rules used for notifications.
+- Activation still materializes evaluator tasks using backend-owned eligibility rules. Assignment `scheduled`, `updated`, and `started` notifications use the roster-backed eligibility path, while the `starting soon` and `ending soon` reminders deliberately target every active student and department head in the same university tenant.
 
 ## Template Rules
 
@@ -93,9 +94,12 @@ This document is the surviving operational note for assigned-template behavior. 
 
 - One-off create queues `scheduled` recipient notifications when notifications are enabled.
 - Pre-start replace queues `updated` recipient notifications when notifications are enabled.
-- Reminder delivery remains per assignment period.
+- `starting soon` reminder delivery runs 3 days before `start_at`, or immediately when a new or edited assignment is already inside that reminder window.
+- `ending soon` reminder delivery runs 3 days before `end_at`, or immediately when the assignment is already inside that reminder window.
+- The reminder audience is all active same-university students and department heads, regardless of enrollment or teaching-load records. Users from other universities must never be included.
 - Activation emits the `started` recipient notification from the lifecycle job.
 - Recipients with `email: null` still receive in-app notifications even when email delivery is skipped.
+- The shared inbox returns presentation fields for the card-style notification panel and supports both single and bulk mark-as-read actions.
 
 ## Evaluator Queue Behavior
 
@@ -125,7 +129,7 @@ This document is the surviving operational note for assigned-template behavior. 
 - The Dashboard module is restored and live-wired for Faculty, Department Head, and University Admin against the shared `results/*/dashboard` contract family.
 - Dashboard score displays now intentionally render normalized backend values on a `0–100` display scale, not as `0–1` floats and not as percentages.
 - Dashboard period-filter changes now retain the previous snapshot during refetch so the UI does not flash empty while a new period loads.
-- The dashboard realistic manual-QA runner at `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md` drives the real evaluator submission -> lifecycle end -> analysis -> dashboard and Evaluation Results visibility flow, now prints seeded period labels plus persisted sentiment and Gemini/fallback counts per processed period, emits explicit Dashboard plus Evaluation Results surface-verification flags, and also supports `--report-json` for machine-readable verification.
+- The dashboard realistic manual-QA runner at `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md` drives the real evaluator submission -> lifecycle end -> analysis -> dashboard and Evaluation Results visibility flow, now prints seeded period labels plus persisted sentiment counts per processed period, emits explicit Dashboard plus Evaluation Results surface-verification flags, and also supports `--report-json` for machine-readable verification.
 - The dashboard manual-QA seed corpus now intentionally exercises positive, neutral, and negative response sentiment at the response level; the earlier positive/neutral-only skew was traced to overly mild low-score seed text and high floor Likert baselines, not to a broken primary sentiment model, and the realistic Docker rerun on `2026-04-08` confirmed that response rows persist all three labels directly from the primary model.
 - Seeded dashboard records now carry full Academic Year, Semester, and Assessment Period metadata so Select Period filters populate consistently for the realistic and smoke QA datasets.
 - Department Head dashboard self scope is now covered by the realistic manual-QA seed because seeded department heads who must surface in self scope also carry `faculty` eligibility for evaluatee matching.
@@ -192,9 +196,23 @@ This document is the surviving operational note for assigned-template behavior. 
   - dashboard consumes persisted positive, neutral, and negative qualitative sentiment labels
 - Keywords:
   - dashboard consumes the aggregated keyword summary produced by the analysis pipeline
-- Fallback observability:
-  - the dashboard manual-QA runner surfaces persisted response and keyphrase Gemini or primary-fallback counts per period
-  - sentiment fallback now supports a dedicated ordered Gemini key pool, while AI Suggestions keeps a separate reserved Gemini pool for its later deferred live implementation
+- AI Suggestions observability:
+  - AI Suggestions remains Gemini-backed through its dedicated ordered Gemini key pool
+  - sentiment analysis stays primary-model-only and does not use Gemini fallback
+
+## AI Suggestions Current State
+
+- AI Suggestions is live for Faculty and Department Head.
+- The default route surface is a saved-runs list, not a generate-only placeholder.
+- Successful non-empty generations are persisted as immutable saved snapshots.
+- Duplicate filter submissions are blocked with an explicit confirmation flow before regeneration.
+- Generate endpoints are rate-limited through `AI_SUGGESTIONS_GENERATE_RATE_LIMIT`.
+- Saved runs support:
+  - detail view
+  - PDF export
+  - archive
+  - hard delete only after archive
+- University Admin access remains out of scope.
 
 ## Dashboard Seed Coverage Expectations
 
@@ -214,13 +232,7 @@ This document is the surviving operational note for assigned-template behavior. 
 
 ## Current Source Of Truth
 
-- Spec: `specs/009-evaluation-assignment/spec.md`
-- Quickstart: `specs/009-evaluation-assignment/quickstart.md`
-- Data model: `specs/009-evaluation-assignment/data-model.md`
-- API contract: `specs/009-evaluation-assignment/contracts/evaluation-assignment.openapi.yaml`
 - Manual QA seed and checklist: `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - Analysis-pipeline seed and checklist: `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
 - Dashboard end-to-end seed and checklist: `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
-- Dashboard implementation plan: `docs/planning/plans/ip11-dashboard-development-plan-final-v3.md`
-- Analysis-pipeline execution ledger: `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-progress.md`
 - Evaluator integrity signal note: `docs/evaluations/evaluator-integrity-signals.md`

@@ -13,9 +13,11 @@ import {
 
 import type {
   AnalysisDashboardComparison,
+  AnalysisOpenEndedResponsesPage,
   AnalysisOverviewCriteriaBreakdown,
   AnalysisResultContextLabel,
   AnalysisResultUiEvaluatorSource,
+  AnalysisSentimentCountSummary,
   AnalysisSentimentLabel,
   AnalysisTemplateDetailSection,
   AnalysisTemplateDetailSummary,
@@ -53,7 +55,6 @@ import {
   getResultsVerdictLabelForNativeScore,
   getResultsVerdictLabelForNormalizedScore,
   getResultsVerdictTextClasses,
-  getResultsVerdictToneClasses,
 } from '@/features/evaluations/shared/evaluation-results-utils'
 import {
   ResultsOpenEndedResponsesModal,
@@ -123,11 +124,44 @@ function formatApiEvaluatorSourceLabel(
   return formatEvaluatorSourceLabel(value as AnalysisResultUiEvaluatorSource)
 }
 
-function formatQuestionTypeLabel(value: string): string {
-  return value
-    .split('_')
-    .map((segment) => segment.charAt(0).toUpperCase() + segment.slice(1))
-    .join(' ')
+function toRomanNumeral(value: number): string {
+  const numerals: Array<[number, string]> = [
+    [1000, 'M'],
+    [900, 'CM'],
+    [500, 'D'],
+    [400, 'CD'],
+    [100, 'C'],
+    [90, 'XC'],
+    [50, 'L'],
+    [40, 'XL'],
+    [10, 'X'],
+    [9, 'IX'],
+    [5, 'V'],
+    [4, 'IV'],
+    [1, 'I'],
+  ]
+
+  let remaining = value
+  let result = ''
+
+  numerals.forEach(([numericValue, numeral]) => {
+    while (remaining >= numericValue) {
+      result += numeral
+      remaining -= numericValue
+    }
+  })
+
+  return result || String(value)
+}
+
+function formatCriterionWeight(value: number | null | undefined): string | null {
+  if (typeof value !== 'number' || Number.isNaN(value)) {
+    return null
+  }
+
+  return new Intl.NumberFormat('en-US', {
+    maximumFractionDigits: 2,
+  }).format(value)
 }
 
 function contextLabel(value: AnalysisResultContextLabel): string {
@@ -229,29 +263,14 @@ function buildSentimentCounts(
   }
 }
 
-function ResultVerdictBadge({
-  label,
-  className,
-}: {
-  label: string | null
-  className?: string
-}): JSX.Element | null {
-  if (!label) {
-    return null
+function toSentimentCountSummary(
+  counts: AnalysisSentimentCountSummary | null | undefined,
+): AnalysisSentimentCountSummary {
+  return {
+    positive: counts?.positive ?? 0,
+    neutral: counts?.neutral ?? 0,
+    negative: counts?.negative ?? 0,
   }
-
-  return (
-    <Badge
-      variant="outline"
-      className={cn(
-        'rounded-md px-2.5 py-1 text-[11px] font-semibold',
-        getResultsVerdictToneClasses(label),
-        className,
-      )}
-    >
-      {label}
-    </Badge>
-  )
 }
 
 function ResponseTextCard({
@@ -825,33 +844,41 @@ export function ResultsReportHeader({
   termLine,
   backButtonLabel,
   onBack,
+  showBackButton = true,
   identityLabel,
   identityValue,
+  identitySubtext,
   action,
 }: {
   universityName: string
   termLine: string
-  backButtonLabel: string
-  onBack: () => void
+  backButtonLabel?: string
+  onBack?: () => void
+  showBackButton?: boolean
   identityLabel: string
   identityValue: string
+  identitySubtext?: string
   action?: ReactNode
 }): JSX.Element {
+  const showIdentitySubtext = Boolean(identitySubtext?.trim())
+
   return (
     <header className="space-y-8">
       <div className="flex flex-col gap-5 sm:relative sm:items-center sm:justify-center">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={backButtonLabel}
-          onClick={onBack}
-          className="size-14 self-start rounded-full border-primary/20 text-primary hover:bg-primary/5 sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2"
-        >
-          <ArrowLeft className="size-7" />
-        </Button>
+        {showBackButton && backButtonLabel && onBack ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label={backButtonLabel}
+            onClick={onBack}
+            className="size-14 self-start rounded-full border-primary/20 text-primary hover:bg-primary/5 sm:absolute sm:left-0 sm:top-1/2 sm:-translate-y-1/2"
+          >
+            <ArrowLeft className="size-7" />
+          </Button>
+        ) : null}
 
-        <div className="space-y-3 text-center sm:px-16 lg:px-12">
+        <div className={cn('space-y-3 text-center', showBackButton && 'sm:px-16 lg:px-12')}>
           <h2 className="text-[2.15rem] font-semibold leading-[1.05] tracking-[-0.04em] text-primary sm:text-[2.35rem] lg:whitespace-nowrap lg:text-[2.55rem]">
             {universityName.toUpperCase()}
           </h2>
@@ -863,13 +890,21 @@ export function ResultsReportHeader({
         </div>
       </div>
 
-      <div className="border-t border-border pt-6">
+      <div
+        className={cn(
+          'border-t border-border pt-6',
+          showIdentitySubtext && 'border-b border-border pb-4',
+        )}
+      >
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1">
             <p className="text-sm font-medium text-muted-foreground">{identityLabel}</p>
             <h3 className="text-[1.9rem] font-semibold tracking-tight text-foreground sm:text-[2.05rem]">
               {identityValue}
             </h3>
+            {showIdentitySubtext ? (
+              <p className="text-sm text-muted-foreground">{identitySubtext}</p>
+            ) : null}
           </div>
           {action ? <div className="shrink-0 self-start lg:self-center">{action}</div> : null}
         </div>
@@ -881,9 +916,13 @@ export function ResultsReportHeader({
 export function ResultsReportControls({
   children,
   className,
+  contentClassName,
+  footer,
 }: {
   children: ReactNode
   className?: string
+  contentClassName?: string
+  footer?: ReactNode
 }): JSX.Element {
   return (
     <section
@@ -892,7 +931,10 @@ export function ResultsReportControls({
         className,
       )}
     >
-      <div className="flex flex-wrap items-end justify-center gap-4">{children}</div>
+      <div className={cn('flex flex-wrap items-end justify-start gap-4', contentClassName)}>
+        {children}
+      </div>
+      {footer ? <div className="mt-4 border-t border-border pt-3">{footer}</div> : null}
     </section>
   )
 }
@@ -900,25 +942,35 @@ export function ResultsReportControls({
 export function ResultsLegendCard({
   expanded,
   onToggle,
+  collapsible = true,
 }: {
   expanded: boolean
-  onToggle: () => void
+  onToggle?: () => void
+  collapsible?: boolean
 }): JSX.Element {
   return (
     <section className="overflow-hidden rounded-[1.25rem] border border-border bg-card shadow-sm">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        className="flex w-full items-center justify-between gap-4 bg-primary/8 px-5 py-4 text-left"
-      >
-        <span className="text-xl font-semibold tracking-tight text-foreground">
-          Rating Scale Legend
-        </span>
-        <ChevronRight
-          className={cn('size-5 text-foreground transition-transform', expanded && 'rotate-90')}
-        />
-      </button>
+      {collapsible && onToggle ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          className="flex w-full items-center justify-between gap-4 bg-primary/8 px-5 py-4 text-left"
+        >
+          <span className="text-xl font-semibold tracking-tight text-foreground">
+            Rating Scale Legend
+          </span>
+          <ChevronRight
+            className={cn('size-5 text-foreground transition-transform', expanded && 'rotate-90')}
+          />
+        </button>
+      ) : (
+        <div className="bg-primary/8 px-5 py-4">
+          <span className="text-xl font-semibold tracking-tight text-foreground">
+            Rating Scale Legend
+          </span>
+        </div>
+      )}
       {expanded ? (
         <div className="grid gap-4 px-5 py-5 sm:grid-cols-2 xl:grid-cols-5">
           {RESULTS_RATING_SCALE_LEGEND_ITEMS.map((item) => (
@@ -968,15 +1020,35 @@ export function ResultsTemplateSections({
   pageIndex,
   onPageChange,
   overallQualitativeScore,
+  paginateSeparateSections = true,
+  showSectionBadges = true,
+  showTemplateName = true,
+  showDetailedCommentsAction = true,
+  showOpenEndedTemplateLabels = true,
+  openEndedResponsesQueryKeyBase,
+  loadOpenEndedResponses,
 }: {
   sections: AnalysisTemplateDetailSection[]
   templateMode: 'shared' | 'separate' | null
   pageIndex: number
   onPageChange: (pageIndex: number) => void
   overallQualitativeScore: number | null
+  paginateSeparateSections?: boolean
+  showSectionBadges?: boolean
+  showTemplateName?: boolean
+  showDetailedCommentsAction?: boolean
+  showOpenEndedTemplateLabels?: boolean
+  openEndedResponsesQueryKeyBase?: readonly unknown[]
+  loadOpenEndedResponses?: (params: {
+    templateQuestionId?: number
+    sentiment?: AnalysisSentimentLabel
+    page: number
+    pageSize: number
+  }) => Promise<AnalysisOpenEndedResponsesPage>
 }): JSX.Element {
   const [openDetailedComments, setOpenDetailedComments] = useState(false)
-  const usesSectionPager = templateMode === 'separate' && sections.length > 1
+  const usesSectionPager =
+    paginateSeparateSections && templateMode === 'separate' && sections.length > 1
   const normalizedPage =
     sections.length === 0 ? 0 : Math.min(Math.max(pageIndex, 0), sections.length - 1)
   const visibleSections = usesSectionPager
@@ -986,8 +1058,11 @@ export function ResultsTemplateSections({
     : sections
   const openEndedQuestions: ResultsOpenEndedQuestionSummary[] = visibleSections.flatMap((section) =>
     section.open_ended_questions.map((question) => ({
+      templateQuestionId: question.template_question_id,
       sectionLabel: section.label,
       questionPrompt: question.prompt,
+      responseCount: question.response_count ?? question.responses?.length ?? 0,
+      sentimentCounts: question.sentiment_counts ?? toSentimentCountSummary(undefined),
       responses: question.responses,
       averageQualitativeScore: question.average_qualitative_score,
     })),
@@ -997,12 +1072,12 @@ export function ResultsTemplateSections({
   const overallQualitativeVerdict =
     getResultsVerdictLabelForNormalizedScore(overallQualitativeScore)
   const totalOpenEndedResponses = openEndedQuestions.reduce(
-    (total, question) => total + question.responses.length,
+    (total, question) => total + question.responseCount,
     0,
   )
   const totalSentimentCounts = openEndedQuestions.reduce(
     (totals, question) => {
-      const counts = buildSentimentCounts(question.responses)
+      const counts = question.sentimentCounts ?? buildSentimentCounts(question.responses ?? [])
 
       return {
         positive: totals.positive + counts.positive,
@@ -1036,20 +1111,24 @@ export function ResultsTemplateSections({
                     <h3 className="text-xl font-semibold tracking-tight text-foreground">
                       {section.label}
                     </h3>
-                    <Badge
-                      variant="outline"
-                      className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                    >
-                      {formatApiEvaluatorSourceLabel(section.evaluator_source)}
-                    </Badge>
-                    <Badge
-                      variant="outline"
-                      className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
-                    >
-                      {contextLabel(section.context_label)}
-                    </Badge>
+                    {showSectionBadges ? (
+                      <>
+                        <Badge
+                          variant="outline"
+                          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          {formatApiEvaluatorSourceLabel(section.evaluator_source)}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className="rounded-md px-2 py-0.5 text-[11px] font-semibold"
+                        >
+                          {contextLabel(section.context_label)}
+                        </Badge>
+                      </>
+                    ) : null}
                   </div>
-                  {section.template_name ? (
+                  {showTemplateName && section.template_name ? (
                     <p className="text-sm leading-6 text-muted-foreground">
                       {section.template_name}
                     </p>
@@ -1088,7 +1167,8 @@ export function ResultsTemplateSections({
               </div>
 
               <div className="space-y-5 px-5 py-5">
-                {section.criteria.map((criterion) => {
+                {section.criteria.map((criterion, criterionIndex) => {
+                  const criterionWeight = formatCriterionWeight(criterion.weight_pct)
                   const criterionVerdict = getResultsVerdictLabelForNativeScore(
                     criterion.average_score,
                     section.scale_max,
@@ -1099,30 +1179,11 @@ export function ResultsTemplateSections({
                       key={`${section.label}-${criterion.criterion_id}`}
                       className="rounded-xl border border-border/80 bg-background/70"
                     >
-                      <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="space-y-1">
-                          <h4 className="text-lg font-semibold text-foreground">
-                            {criterion.title}
-                          </h4>
-                          {criterion.description ? (
-                            <p className="text-sm leading-6 text-muted-foreground">
-                              {criterion.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <div className="flex flex-col items-start gap-2 sm:items-end">
-                          <Badge
-                            variant="outline"
-                            className="rounded-md px-3 py-1 text-sm font-semibold"
-                          >
-                            Avg{' '}
-                            {formatResultsNativeScoreWithScale(
-                              criterion.average_score,
-                              section.scale_max,
-                            )}
-                          </Badge>
-                          <ResultVerdictBadge label={criterionVerdict} />
-                        </div>
+                      <div className="border-b border-border px-4 py-4">
+                        <h4 className="text-lg font-semibold text-foreground">
+                          {toRomanNumeral(criterionIndex + 1)}. {criterion.title}
+                          {criterionWeight ? ` (${criterionWeight}%)` : ''}
+                        </h4>
                       </div>
 
                       <div className="overflow-x-auto">
@@ -1130,17 +1191,16 @@ export function ResultsTemplateSections({
                           <TableHeader className="bg-background/90">
                             <TableRow className="hover:bg-transparent">
                               <TableHead className="min-w-[24rem] px-4 py-3">Question</TableHead>
-                              <TableHead className="w-[10rem] px-4 py-3">Type</TableHead>
                               <TableHead className="w-[11rem] px-4 py-3 text-right">
-                                Average
+                                Score
                               </TableHead>
-                              <TableHead className="w-[9rem] px-4 py-3 text-right">
-                                Responses
+                              <TableHead className="w-[12rem] px-4 py-3 text-right">
+                                Rating
                               </TableHead>
                             </TableRow>
                           </TableHeader>
                           <TableBody>
-                            {criterion.questions.map((question) => {
+                            {criterion.questions.map((question, questionIndex) => {
                               const questionVerdict = getResultsVerdictLabelForNativeScore(
                                 question.average_score,
                                 section.scale_max,
@@ -1151,35 +1211,52 @@ export function ResultsTemplateSections({
                                   key={`${criterion.criterion_id}-${question.template_question_id ?? question.prompt}`}
                                 >
                                   <TableCell className="px-4 py-4 text-sm leading-6 text-foreground">
-                                    {question.prompt}
-                                  </TableCell>
-                                  <TableCell className="px-4 py-4 text-sm text-muted-foreground">
-                                    {formatQuestionTypeLabel(question.question_type)}
+                                    {questionIndex + 1}. {question.prompt}
                                   </TableCell>
                                   <TableCell className="px-4 py-4 text-right">
-                                    <div className="space-y-1">
-                                      <p className="text-sm font-semibold text-foreground">
-                                        {formatResultsNativeScoreWithScale(
-                                          question.average_score,
-                                          section.scale_max,
-                                        )}
-                                      </p>
-                                      <p
-                                        className={cn(
-                                          'text-xs font-medium',
-                                          getResultsVerdictTextClasses(questionVerdict),
-                                        )}
-                                      >
-                                        {questionVerdict ?? 'Not available'}
-                                      </p>
-                                    </div>
+                                    <p className="text-sm font-semibold text-foreground">
+                                      {formatResultsNativeScoreWithScale(
+                                        question.average_score,
+                                        section.scale_max,
+                                      )}
+                                    </p>
                                   </TableCell>
-                                  <TableCell className="px-4 py-4 text-right text-sm text-muted-foreground">
-                                    {formatCount(question.response_count)}
+                                  <TableCell className="px-4 py-4 text-right">
+                                    <p
+                                      className={cn(
+                                        'text-sm font-semibold',
+                                        getResultsVerdictTextClasses(questionVerdict),
+                                      )}
+                                    >
+                                      {questionVerdict ?? 'Not available'}
+                                    </p>
                                   </TableCell>
                                 </TableRow>
                               )
                             })}
+                            <TableRow className="bg-primary/5 hover:bg-primary/5">
+                              <TableCell className="px-4 py-4 text-right text-sm font-semibold text-foreground">
+                                Section Rating Average
+                              </TableCell>
+                              <TableCell className="px-4 py-4 text-right">
+                                <p className="text-sm font-semibold text-primary">
+                                  {formatResultsNativeScoreWithScale(
+                                    criterion.average_score,
+                                    section.scale_max,
+                                  )}
+                                </p>
+                              </TableCell>
+                              <TableCell className="px-4 py-4 text-right">
+                                <p
+                                  className={cn(
+                                    'text-sm font-semibold',
+                                    getResultsVerdictTextClasses(criterionVerdict),
+                                  )}
+                                >
+                                  {criterionVerdict ?? 'Not available'}
+                                </p>
+                              </TableCell>
+                            </TableRow>
                           </TableBody>
                         </Table>
                       </div>
@@ -1196,17 +1273,19 @@ export function ResultsTemplateSections({
             <h4 className="text-xl font-semibold tracking-tight text-foreground">
               Open-Ended Questions
             </h4>
-            <Button
-              type="button"
-              variant="ghost"
-              size="md"
-              onClick={() => setOpenDetailedComments(true)}
-              disabled={totalOpenEndedResponses === 0}
-              className="justify-start px-0 text-primary hover:bg-transparent hover:text-primary/90 disabled:bg-transparent"
-            >
-              View Detailed Comments
-              <ChevronRight className="ml-1 size-4" />
-            </Button>
+            {showDetailedCommentsAction ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="md"
+                onClick={() => setOpenDetailedComments(true)}
+                disabled={totalOpenEndedResponses === 0}
+                className="justify-start px-0 text-primary hover:bg-transparent hover:text-primary/90 disabled:bg-transparent"
+              >
+                View Detailed Comments
+                <ChevronRight className="ml-1 size-4" />
+              </Button>
+            ) : null}
           </div>
 
           {openEndedQuestions.length === 0 ? (
@@ -1243,7 +1322,8 @@ export function ResultsTemplateSections({
                     const qualitativeVerdict = getResultsVerdictLabelForNormalizedScore(
                       question.averageQualitativeScore,
                     )
-                    const counts = buildSentimentCounts(question.responses)
+                    const counts =
+                      question.sentimentCounts ?? buildSentimentCounts(question.responses ?? [])
 
                     return (
                       <tr
@@ -1252,7 +1332,7 @@ export function ResultsTemplateSections({
                       >
                         <td className="px-5 py-4 text-sm leading-7 text-foreground">
                           <div className="space-y-1.5">
-                            {showTemplateLabel ? (
+                            {showTemplateLabel && showOpenEndedTemplateLabels ? (
                               <p className="text-xs font-medium text-muted-foreground">
                                 Template: {question.sectionLabel}
                               </p>
@@ -1315,11 +1395,13 @@ export function ResultsTemplateSections({
         </section>
       </div>
 
-      {openDetailedComments ? (
+      {showDetailedCommentsAction && openDetailedComments ? (
         <ResultsOpenEndedResponsesModal
           open={openDetailedComments}
           onOpenChange={setOpenDetailedComments}
           questions={openEndedQuestions}
+          queryKeyBase={openEndedResponsesQueryKeyBase}
+          loadResponses={loadOpenEndedResponses}
         />
       ) : null}
     </>
@@ -1391,7 +1473,7 @@ export function ResultsTemplateSummaryFooter({
                   row.highlighted && 'bg-primary text-primary-foreground',
                 )}
               >
-                <td className="px-5 py-4">
+                <td className={cn('px-5 py-4', row.highlighted && 'text-right')}>
                   <div className="space-y-1">
                     <p
                       className={cn(

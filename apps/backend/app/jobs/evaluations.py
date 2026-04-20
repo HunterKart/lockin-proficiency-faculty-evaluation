@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -16,14 +17,21 @@ from app.jobs.evaluation_analysis import (
     mark_analysis_run_enqueue_failure,
     queue_period_analysis_job,
 )
-from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
+from app.models.academic import SchoolTerm
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    PeriodState,
+)
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.assignment_lifecycle import (
     AssignmentLifecycleService,
 )
 from app.services.evaluations.assignment_notifications import (
+    ASSIGNMENT_NOTIFICATION_ENDING_SOON,
     ASSIGNMENT_NOTIFICATION_REMINDER,
     ASSIGNMENT_NOTIFICATION_STARTED,
+    ASSIGNMENT_NOTIFICATION_STARTING_SOON,
     AssignmentNotificationDispatchResult,
     AssignmentNotificationService,
     build_assignment_notification_snapshot,
@@ -40,6 +48,8 @@ LIFECYCLE_QUEUE_NAME = 'default'
 LIFECYCLE_JOB_TIMEOUT_SECONDS = 120
 LIFECYCLE_RESULT_TTL_SECONDS = 60 * 60
 LIFECYCLE_FAILURE_TTL_SECONDS = 7 * 24 * 60 * 60
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +85,8 @@ class AssignmentLifecycleJobIds:
 
 @dataclass(frozen=True, slots=True)
 class AssignmentNotificationJobIds:
-    reminder_job_id: str | None
+    start_reminder_job_id: str | None
+    end_reminder_job_id: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,8 +113,12 @@ def end_job_id_for_period(period_id: int) -> str:
     return f'evaluation-period-{period_id}-end'
 
 
-def reminder_job_id_for_period(period_id: int) -> str:
-    return f'evaluation-period-{period_id}-reminder'
+def start_reminder_job_id_for_period(period_id: int) -> str:
+    return f'evaluation-period-{period_id}-start-reminder'
+
+
+def end_reminder_job_id_for_period(period_id: int) -> str:
+    return f'evaluation-period-{period_id}-end-reminder'
 
 
 def cancel_period_lifecycle_jobs(*, period_id: int) -> AssignmentLifecycleJobIds:
@@ -118,9 +133,14 @@ def cancel_period_lifecycle_jobs(*, period_id: int) -> AssignmentLifecycleJobIds
 
 
 def cancel_period_notification_jobs(*, period_id: int) -> AssignmentNotificationJobIds:
-    reminder_job_id = reminder_job_id_for_period(period_id)
-    cancel_queued_job(job_id=reminder_job_id)
-    return AssignmentNotificationJobIds(reminder_job_id=reminder_job_id)
+    start_reminder_job_id = start_reminder_job_id_for_period(period_id)
+    end_reminder_job_id = end_reminder_job_id_for_period(period_id)
+    cancel_queued_job(job_id=start_reminder_job_id)
+    cancel_queued_job(job_id=end_reminder_job_id)
+    return AssignmentNotificationJobIds(
+        start_reminder_job_id=start_reminder_job_id,
+        end_reminder_job_id=end_reminder_job_id,
+    )
 
 
 def ensure_period_lifecycle_jobs(
@@ -194,39 +214,74 @@ def ensure_period_notification_jobs(
     request_id: str | None = None,
     reference_time: datetime | None = None,
 ) -> AssignmentNotificationJobIds:
-    reminder_job_id = reminder_job_id_for_period(period.id)
     cancel_period_notification_jobs(period_id=period.id)
 
-    if period.state is not PeriodState.SCHEDULED or not period.notification_enabled:
-        return AssignmentNotificationJobIds(reminder_job_id=None)
+    if (
+        period.state not in {PeriodState.SCHEDULED, PeriodState.ACTIVE}
+        or not period.notification_enabled
+    ):
+        return AssignmentNotificationJobIds(
+            start_reminder_job_id=None,
+            end_reminder_job_id=None,
+        )
 
     current_time = ensure_timezone(reference_time or now())
     start_at = normalize_assignment_record_datetime(period.start_at)
-    reminder_at = start_at - timedelta(days=settings.evaluation_assignment_reminder_lead_days)
+    end_at = normalize_assignment_record_datetime(period.end_at)
+    lead_days = settings.evaluation_assignment_reminder_lead_days
+    start_reminder_at = start_at - timedelta(days=lead_days)
+    end_reminder_at = end_at - timedelta(days=lead_days)
+    snapshot = build_assignment_notification_snapshot(period)
 
-    scheduled_reminder_job_id = enqueue_delayed_job(
+    scheduled_start_reminder_job_id: str | None = None
+    if period.state is PeriodState.SCHEDULED:
+        scheduled_start_reminder_job_id = enqueue_delayed_job(
+            dispatch_assignment_notification_job,
+            queue_name=LIFECYCLE_QUEUE_NAME,
+            when=max(start_reminder_at, current_time),
+            kwargs={
+                'period_id': period.id,
+                'action_type': ASSIGNMENT_NOTIFICATION_STARTING_SOON,
+                'summary_snapshot': snapshot,
+                'require_notifications_enabled': True,
+                'required_state': PeriodState.SCHEDULED.value,
+                'expected_start_at_iso': start_at.isoformat(),
+                'request_id': request_id,
+            },
+            flow='evaluation.assignment.starting_soon',
+            request_id=request_id,
+            job_id=start_reminder_job_id_for_period(period.id),
+            description=f'evaluation.assignment.starting_soon:{period.id}',
+            job_timeout_seconds=LIFECYCLE_JOB_TIMEOUT_SECONDS,
+            result_ttl_seconds=LIFECYCLE_RESULT_TTL_SECONDS,
+            failure_ttl_seconds=LIFECYCLE_FAILURE_TTL_SECONDS,
+        )
+
+    scheduled_end_reminder_job_id = enqueue_delayed_job(
         dispatch_assignment_notification_job,
         queue_name=LIFECYCLE_QUEUE_NAME,
-        when=max(reminder_at, current_time),
+        when=max(end_reminder_at, current_time),
         kwargs={
             'period_id': period.id,
-            'action_type': ASSIGNMENT_NOTIFICATION_REMINDER,
-            'summary_snapshot': build_assignment_notification_snapshot(period),
+            'action_type': ASSIGNMENT_NOTIFICATION_ENDING_SOON,
+            'summary_snapshot': snapshot,
             'require_notifications_enabled': True,
-            'required_state': PeriodState.SCHEDULED.value,
-            'expected_start_at_iso': start_at.isoformat(),
+            'expected_end_at_iso': end_at.isoformat(),
             'request_id': request_id,
         },
-        flow='evaluation.assignment.reminder',
+        flow='evaluation.assignment.ending_soon',
         request_id=request_id,
-        job_id=reminder_job_id,
-        description=f'evaluation.assignment.reminder:{period.id}',
+        job_id=end_reminder_job_id_for_period(period.id),
+        description=f'evaluation.assignment.ending_soon:{period.id}',
         job_timeout_seconds=LIFECYCLE_JOB_TIMEOUT_SECONDS,
         result_ttl_seconds=LIFECYCLE_RESULT_TTL_SECONDS,
         failure_ttl_seconds=LIFECYCLE_FAILURE_TTL_SECONDS,
     )
 
-    return AssignmentNotificationJobIds(reminder_job_id=scheduled_reminder_job_id)
+    return AssignmentNotificationJobIds(
+        start_reminder_job_id=scheduled_start_reminder_job_id,
+        end_reminder_job_id=scheduled_end_reminder_job_id,
+    )
 
 
 def queue_assignment_notification_job(
@@ -299,6 +354,7 @@ async def run_assignment_notification_job(
     require_notifications_enabled: bool = False,
     required_state: str | None = None,
     expected_start_at_iso: str | None = None,
+    expected_end_at_iso: str | None = None,
     reference_time: datetime | None = None,
     request_id: str | None = None,
 ) -> AssignmentNotificationJobResult:
@@ -311,6 +367,7 @@ async def run_assignment_notification_job(
         require_notifications_enabled=require_notifications_enabled,
         required_state=required_state,
         expected_start_at_iso=expected_start_at_iso,
+        expected_end_at_iso=expected_end_at_iso,
         reference_time=reference_time,
         request_id=request_id,
     )
@@ -359,6 +416,7 @@ def dispatch_assignment_notification_job(
     require_notifications_enabled: bool = False,
     required_state: str | None = None,
     expected_start_at_iso: str | None = None,
+    expected_end_at_iso: str | None = None,
     reference_time_iso: str | None = None,
     request_id: str | None = None,
 ) -> dict[str, int | str]:
@@ -371,6 +429,7 @@ def dispatch_assignment_notification_job(
             require_notifications_enabled=require_notifications_enabled,
             required_state=required_state,
             expected_start_at_iso=expected_start_at_iso,
+            expected_end_at_iso=expected_end_at_iso,
             reference_time_iso=reference_time_iso,
             request_id=request_id,
             session_factory=async_session_factory,
@@ -414,6 +473,7 @@ async def _run_assignment_notification_job_in_new_session(
     require_notifications_enabled: bool,
     required_state: str | None,
     expected_start_at_iso: str | None,
+    expected_end_at_iso: str | None,
     reference_time_iso: str | None,
     request_id: str | None,
     session_factory: async_sessionmaker[AsyncSession],
@@ -431,6 +491,7 @@ async def _run_assignment_notification_job_in_new_session(
             require_notifications_enabled=require_notifications_enabled,
             required_state=required_state,
             expected_start_at_iso=expected_start_at_iso,
+            expected_end_at_iso=expected_end_at_iso,
             reference_time=reference_time,
             request_id=request_id,
         )
@@ -535,6 +596,24 @@ async def _run_lifecycle_job(
                 analysis_run_period_id = resolved_period_id
 
     await session.commit()
+    try:
+        if 'ended' in transitions:
+            cancel_period_notification_jobs(period_id=resolved_period_id)
+        elif 'activated' in transitions and period.notification_enabled:
+            ensure_period_notification_jobs(
+                period=period,
+                request_id=None,
+                reference_time=current_time,
+            )
+    except Exception as exc:  # pragma: no cover - defensive logging path
+        logger.warning(
+            'evaluation_assignment.notification_reconcile_failed',
+            extra={
+                'period_id': resolved_period_id,
+                'transitions': transitions,
+                'error': str(exc),
+            },
+        )
     if analysis_run_period_id is not None and enqueue_analysis:
         try:
             queue_period_analysis_job(period_id=analysis_run_period_id, request_id=None)
@@ -574,6 +653,7 @@ async def _run_assignment_notification_job(
     require_notifications_enabled: bool,
     required_state: str | None,
     expected_start_at_iso: str | None,
+    expected_end_at_iso: str | None,
     reference_time: datetime | None,
     request_id: str | None,
 ) -> AssignmentNotificationJobResult:
@@ -590,7 +670,10 @@ async def _run_assignment_notification_job(
     resolved_period_id = period.id
     current_time = ensure_timezone(reference_time or now())
     start_at = normalize_assignment_record_datetime(period.start_at)
-    reminder_at = start_at - timedelta(days=settings.evaluation_assignment_reminder_lead_days)
+    end_at = normalize_assignment_record_datetime(period.end_at)
+    reminder_lead_delta = timedelta(days=settings.evaluation_assignment_reminder_lead_days)
+    start_reminder_at = start_at - reminder_lead_delta
+    end_reminder_at = end_at - reminder_lead_delta
 
     if required_state is not None and _state_value(period.state) != required_state:
         await session.rollback()
@@ -619,9 +702,7 @@ async def _run_assignment_notification_job(
             queued_email_count=0,
         )
 
-    if action_type == ASSIGNMENT_NOTIFICATION_REMINDER and (
-        current_time < reminder_at or current_time >= start_at
-    ):
+    if expected_end_at_iso is not None and end_at.isoformat() != expected_end_at_iso:
         await session.rollback()
         return AssignmentNotificationJobResult(
             period_id=resolved_period_id,
@@ -629,6 +710,36 @@ async def _run_assignment_notification_job(
             dispatched_notification_count=0,
             queued_email_count=0,
         )
+
+    if action_type in {
+        ASSIGNMENT_NOTIFICATION_REMINDER,
+        ASSIGNMENT_NOTIFICATION_STARTING_SOON,
+    } and (current_time < start_reminder_at or current_time >= start_at):
+        await session.rollback()
+        return AssignmentNotificationJobResult(
+            period_id=resolved_period_id,
+            action='noop',
+            dispatched_notification_count=0,
+            queued_email_count=0,
+        )
+
+    if action_type == ASSIGNMENT_NOTIFICATION_ENDING_SOON:
+        if period.state in {PeriodState.ARCHIVED, PeriodState.ENDED} or current_time >= end_at:
+            await session.rollback()
+            return AssignmentNotificationJobResult(
+                period_id=resolved_period_id,
+                action='noop',
+                dispatched_notification_count=0,
+                queued_email_count=0,
+            )
+        if current_time < end_reminder_at:
+            await session.rollback()
+            return AssignmentNotificationJobResult(
+                period_id=resolved_period_id,
+                action='noop',
+                dispatched_notification_count=0,
+                queued_email_count=0,
+            )
 
     notification_service = AssignmentNotificationService(session=session, settings=settings)
     dispatch_result = await notification_service.prepare_dispatch(
@@ -658,9 +769,10 @@ async def _load_period_for_job(
     stmt = (
         select(EvaluationPeriod)
         .options(
+            selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),
             selectinload(EvaluationPeriod.assignments).selectinload(
                 EvaluationPeriodTemplate.template_version
-            )
+            ),
         )
         .where(EvaluationPeriod.id == period_id)
         .with_for_update()
@@ -713,13 +825,14 @@ __all__ = [
     'cancel_period_lifecycle_jobs',
     'cancel_period_notification_jobs',
     'dispatch_assignment_notification_job',
+    'end_reminder_job_id_for_period',
     'end_assignment_period_job',
     'end_job_id_for_period',
     'ensure_period_lifecycle_jobs',
     'ensure_period_notification_jobs',
     'queue_assignment_notification_job',
-    'reminder_job_id_for_period',
     'run_activation_job',
     'run_assignment_notification_job',
     'run_end_job',
+    'start_reminder_job_id_for_period',
 ]

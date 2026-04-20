@@ -52,7 +52,13 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
   })
 
   const recordsQuery = useUniversityAnalysisRecords()
-  const records = recordsQuery.data?.records ?? EMPTY_RECORDS
+  const records = useMemo(
+    () =>
+      (recordsQuery.data?.records ?? EMPTY_RECORDS).filter(
+        (record) => record.period.period_id != null,
+      ),
+    [recordsQuery.data?.records],
+  )
   const currentRecord = records[0] ?? null
 
   const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
@@ -86,6 +92,20 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
       periodId:
         periodMode === 'select_period'
           ? (selectedRecord?.period.period_id ?? undefined)
+          : undefined,
+      sourceKind:
+        periodMode === 'select_period'
+          ? (selectedRecord?.period.source_kind ?? undefined)
+          : undefined,
+      schoolYearLabel:
+        periodMode === 'select_period'
+          ? (selectedRecord?.period.school_year_label ?? undefined)
+          : undefined,
+      semester:
+        periodMode === 'select_period' ? (selectedRecord?.period.semester ?? undefined) : undefined,
+      assessmentPeriod:
+        periodMode === 'select_period'
+          ? ((selectedRecord?.period.assessment_period as 'midterm' | 'final' | null) ?? undefined)
           : undefined,
       scope,
       departmentId:

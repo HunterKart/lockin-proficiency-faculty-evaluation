@@ -2,6 +2,13 @@ import type { HttpHandler } from 'msw'
 import { http, HttpResponse } from 'msw'
 
 import type {
+  AISuggestionSavedRunDetail,
+  AISuggestionSavedRunListResponse,
+  DepartmentHeadAISuggestionFacultyOptionsResponse,
+  DepartmentHeadAISuggestionsGenerateResponse,
+  FacultyAISuggestionsGenerateResponse,
+} from '@/api/evaluations/ai-suggestions'
+import type {
   DepartmentDashboardResponse,
   DepartmentOverviewResponse,
   DepartmentRecordsResponse,
@@ -12,12 +19,20 @@ import type {
   FacultyRecordsResponse,
   FacultySummaryResponse,
   FacultyTemplateDetailResponse,
+  AnalysisResultEvaluatorSource,
   UniversityDashboardResponse,
   UniversityOverviewResponse,
   UniversityRecordsResponse,
   UniversitySummaryResponse,
   UniversityTemplateDetailResponse,
 } from '@/api/evaluations/analysis'
+import type {
+  FacultyDirectoryDetailResponse,
+  FacultyDirectoryListItem,
+  FacultyDirectoryListResponse,
+  FacultyDirectoryResolvedReportContext,
+} from '@/api/evaluations/faculty-directory'
+import type { ReportSummaryPreviewResponse } from '@/api/evaluations/reports'
 import { getTestApiBase } from '@/test/api'
 
 const API_BASE_URL = `${getTestApiBase()}/api/v1`
@@ -394,44 +409,56 @@ function createDefaultFacultyAnalysisSummary(): FacultySummaryResponse {
 }
 
 function createDefaultFacultyAnalysisRecords(): FacultyRecordsResponse {
+  const records = [
+    {
+      period: {
+        period_id: 300,
+        run_id: 901,
+        period_label: 'AY 2025-2026 • 2nd Semester • Finals',
+        school_year_label: 'AY 2025-2026',
+        semester: '2nd Semester',
+        assessment_period: 'final',
+        assessment_period_label: 'Finals',
+        run_status: 'completed',
+      },
+      student_overall_score: 0.832,
+      department_head_overall_score: 0.864,
+      overall_score: 0.842,
+    },
+    {
+      period: {
+        period_id: 299,
+        run_id: 900,
+        period_label: 'AY 2025-2026 • 1st Semester • Midterm',
+        school_year_label: 'AY 2025-2026',
+        semester: '1st Semester',
+        assessment_period: 'midterm',
+        assessment_period_label: 'Midterm',
+        run_status: 'completed_partial',
+      },
+      student_overall_score: 0.796,
+      department_head_overall_score: 0.808,
+      overall_score: 0.801,
+    },
+  ]
   return {
     scope: createDefaultFacultyAnalysisSummary().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: [
-      {
-        period: {
-          period_id: 300,
-          run_id: 901,
-          period_label: 'AY 2025-2026 • 2nd Semester • Finals',
-          school_year_label: 'AY 2025-2026',
-          semester: '2nd Semester',
-          assessment_period: 'final',
-          assessment_period_label: 'Finals',
-          run_status: 'completed',
-        },
-        student_overall_score: 0.832,
-        department_head_overall_score: 0.864,
-        overall_score: 0.842,
-      },
-      {
-        period: {
-          period_id: 299,
-          run_id: 900,
-          period_label: 'AY 2025-2026 • 1st Semester • Midterm',
-          school_year_label: 'AY 2025-2026',
-          semester: '1st Semester',
-          assessment_period: 'midterm',
-          assessment_period_label: 'Midterm',
-          run_status: 'completed_partial',
-        },
-        student_overall_score: 0.796,
-        department_head_overall_score: 0.808,
-        overall_score: 0.801,
-      },
-    ],
+    filters: {
+      school_year_labels: ['AY 2025-2026'],
+      semesters: ['2nd Semester', '1st Semester'],
+      assessment_periods: ['final', 'midterm'],
+    },
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
   }
 }
 
@@ -482,16 +509,24 @@ function createDefaultDepartmentAnalysisSummary(): DepartmentSummaryResponse {
 }
 
 function createDefaultDepartmentAnalysisRecords(): DepartmentRecordsResponse {
+  const records = createDefaultFacultyAnalysisRecords().records.map((record) => ({
+    period: record.period,
+    overall_score: record.overall_score,
+  }))
   return {
     scope: createDefaultDepartmentAnalysisSummary().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: createDefaultFacultyAnalysisRecords().records.map((record) => ({
-      period: record.period,
-      overall_score: record.overall_score,
-    })),
+    filters: createDefaultFacultyAnalysisRecords().filters,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
   }
 }
 
@@ -549,16 +584,24 @@ function createDefaultUniversityAnalysisSummary(): UniversitySummaryResponse {
 }
 
 function createDefaultUniversityAnalysisRecords(): UniversityRecordsResponse {
+  const records = createDefaultFacultyAnalysisRecords().records.map((record) => ({
+    period: record.period,
+    overall_score: record.overall_score,
+  }))
   return {
     scope: createDefaultUniversityAnalysisSummary().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: createDefaultFacultyAnalysisRecords().records.map((record) => ({
-      period: record.period,
-      overall_score: record.overall_score,
-    })),
+    filters: createDefaultFacultyAnalysisRecords().filters,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
   }
 }
 
@@ -826,10 +869,10 @@ function createDefaultUniversityAnalysisOverview(): UniversityOverviewResponse {
     },
     collections: {
       comparison_chart: {
-        title: 'Department Scores',
+        title: 'Major Department Scores',
         items: [
-          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
-          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+          { label: 'Health Sciences', overall_score: 0.802, highlighted: false },
+          { label: 'Professional Studies', overall_score: 0.776, highlighted: false },
         ],
         is_single_member_scope: false,
       },
@@ -899,7 +942,7 @@ function createDefaultUniversityAnalysisOverview(): UniversityOverviewResponse {
   }
 }
 
-function createDefaultFacultyAnalysisTemplateDetail(): FacultyTemplateDetailResponse {
+export function createDefaultFacultyAnalysisTemplateDetail(): FacultyTemplateDetailResponse {
   return {
     scope: createDefaultFacultyAnalysisSummary().scope,
     period: createDefaultFacultyAnalysisSummary().period,
@@ -947,6 +990,7 @@ function createDefaultFacultyAnalysisTemplateDetail(): FacultyTemplateDetailResp
               criterion_id: 1,
               title: 'Teaching effectiveness',
               description: 'Explains concepts clearly and keeps the class engaged.',
+              weight_pct: 40,
               average_score: 4.51,
               questions: [
                 {
@@ -987,6 +1031,7 @@ function createDefaultFacultyAnalysisTemplateDetail(): FacultyTemplateDetailResp
               criterion_id: 2,
               title: 'Professional practice',
               description: 'Demonstrates instructional leadership and course stewardship.',
+              weight_pct: 60,
               average_score: 4.62,
               questions: [
                 {
@@ -1068,6 +1113,7 @@ function createDefaultDepartmentAnalysisTemplateDetail(): DepartmentTemplateDeta
               criterion_id: 1,
               title: 'Teaching effectiveness',
               description: 'Department-level student responses.',
+              weight_pct: 40,
               average_score: 4.32,
               questions: [
                 {
@@ -1101,6 +1147,7 @@ function createDefaultDepartmentAnalysisTemplateDetail(): DepartmentTemplateDeta
               criterion_id: 2,
               title: 'Instructional leadership',
               description: 'Department-head criteria for the department aggregate.',
+              weight_pct: 60,
               average_score: 4.04,
               questions: [
                 {
@@ -1182,6 +1229,7 @@ function createDefaultUniversityAnalysisTemplateDetail(): UniversityTemplateDeta
               criterion_id: 1,
               title: 'Teaching effectiveness',
               description: 'Institution-wide shared-template aggregate.',
+              weight_pct: 40,
               average_score: 4.18,
               questions: [
                 {
@@ -1219,6 +1267,63 @@ function createDefaultUniversityAnalysisTemplateDetail(): UniversityTemplateDeta
     self_available: null,
     subject_options: [],
     selected_subject_id: null,
+  }
+}
+
+export function createDefaultReportSummaryPreviewResponse(
+  scope: 'self' | 'department' | 'university' = 'university',
+): ReportSummaryPreviewResponse {
+  const templateDetail =
+    scope === 'self'
+      ? createDefaultFacultyAnalysisTemplateDetail()
+      : scope === 'department'
+        ? createDefaultDepartmentAnalysisTemplateDetail()
+        : createDefaultUniversityAnalysisTemplateDetail()
+  const identity =
+    scope === 'self'
+      ? {
+          label: 'Faculty Name',
+          value: templateDetail.scope.faculty_name,
+          subtext: templateDetail.scope.department_name,
+        }
+      : scope === 'department'
+        ? {
+            label: 'Department',
+            value: templateDetail.scope.department_name,
+            subtext: null,
+          }
+        : {
+            label: 'Coverage',
+            value: 'University-wide Summary',
+            subtext: null,
+          }
+
+  return {
+    university_name: 'Dashboard Manual QA University',
+    report_title: 'Faculty Evaluation Summary Report',
+    identity,
+    legend: [
+      { label: 'Excellence', range: '4.20 - 5.00', tone: 'primary' },
+      { label: 'Very Satisfactory', range: '3.40 - 4.19', tone: 'emerald' },
+      { label: 'Satisfactory', range: '2.60 - 3.39', tone: 'sky' },
+      { label: 'Not Bad', range: '1.80 - 2.59', tone: 'amber' },
+      { label: 'Need Improvement', range: '1.00 - 1.79', tone: 'rose' },
+    ],
+    periods: [
+      {
+        period_id: templateDetail.period.period_id ?? 300,
+        title: '2025 - 2026 · 2nd Semester · Final',
+        template_detail: {
+          period: templateDetail.period,
+          evaluator_source: templateDetail.evaluator_source,
+          incomplete_result_warning: templateDetail.incomplete_result_warning,
+          empty_state: templateDetail.empty_state,
+          summary: templateDetail.summary,
+          collections: templateDetail.collections,
+          selected_subject_id: templateDetail.selected_subject_id,
+        },
+      },
+    ],
   }
 }
 
@@ -1448,10 +1553,10 @@ function createDefaultUniversityDashboard(): UniversityDashboardResponse {
         { normalized_keyphrase: 'late feedback', frequency: 16, sentiment_label: 'negative' },
       ],
       comparison_chart: {
-        title: 'Department Scores',
+        title: 'Major Department Scores',
         items: [
-          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
-          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+          { label: 'Health Sciences', overall_score: 0.802, highlighted: false },
+          { label: 'Professional Studies', overall_score: 0.776, highlighted: false },
         ],
         is_single_member_scope: false,
       },
@@ -1774,6 +1879,141 @@ type NotificationItemStub = {
   content: string
   status: 'unread' | 'read' | 'archived'
   createdAt: string
+  title: string
+  badgeLabel: string
+  badgeTone: string
+  actionLabel: string | null
+  actionPath: string | null
+  actionSearch: Record<string, string> | null
+}
+
+function parseStubTermLabel(termLabel: string): {
+  schoolYearLabel: string
+  semester: string
+} {
+  const [schoolYearLabel, semester] = termLabel.split('·').map((part) => part.trim())
+  return {
+    schoolYearLabel: schoolYearLabel || 'AY 2025 - 2026',
+    semester: semester || '1st Semester',
+  }
+}
+
+function serializeLegacyPendingTask(task: PendingTaskStub) {
+  const period = defaultEvaluationState.periods[0]
+  return {
+    evaluation_id: task.id,
+    role: 'student',
+    status: task.status,
+    faculty: {
+      id: 1000 + task.id,
+      display_name: task.faculty_name,
+      department_id: 1,
+      department_name: 'College of Computer Studies',
+    },
+    period: {
+      id: period.id,
+      term_id: period.term_id,
+      semester: period.semester,
+      school_year_label: period.school_year_label,
+      modality_id: period.modality_id,
+      modality_label: period.modality_label,
+      assessment_period: period.assessment_period,
+      start_at: period.start_at,
+      end_at: period.end_at,
+      due_at: task.due_at,
+    },
+    subject: task.subject_name
+      ? {
+          id: 2000 + task.id,
+          subject_name_abbreviated: task.subject_name,
+          subject_full_name: task.subject_name,
+        }
+      : null,
+    subject_offering: {
+      id: 3000 + task.id,
+      edp_code: `EDP-${task.id}`,
+      subject_type: 'lecture',
+      start_time: null,
+      end_time: null,
+      days: null,
+      room: null,
+    },
+    progress_pct: task.status === 'started' ? 50 : 0,
+    draft_saved_at: null,
+  }
+}
+
+function serializeLegacyHistoryItem(item: HistoryStub) {
+  const { schoolYearLabel, semester } = parseStubTermLabel(item.term_label)
+  return {
+    submission_id: item.id,
+    evaluation_id: 4000 + item.id,
+    role: 'student',
+    faculty: {
+      id: 5000 + item.id,
+      display_name: item.faculty_name,
+      department_id: 1,
+      department_name: 'College of Computer Studies',
+    },
+    period: {
+      id: 6000 + item.id,
+      term_id: 4,
+      semester,
+      school_year_label: schoolYearLabel,
+      modality_id: 2,
+      modality_label: 'Face-to-Face',
+      assessment_period: item.assessment_period === 'midterm' ? 'midterm' : 'final',
+      start_at: item.submitted_at,
+      end_at: item.submitted_at,
+      due_at: item.submitted_at,
+    },
+    subject: item.subject_name
+      ? {
+          id: 7000 + item.id,
+          subject_name_abbreviated: item.subject_name,
+          subject_full_name: item.subject_name,
+        }
+      : null,
+    subject_offering: {
+      id: 8000 + item.id,
+      edp_code: `EDP-${item.id}`,
+      subject_type: 'lecture',
+      start_time: null,
+      end_time: null,
+      days: null,
+      room: null,
+    },
+    submitted_at: item.submitted_at,
+  }
+}
+
+function buildLegacyPendingListResponse() {
+  const items = evaluationState.pendingTasks.map(serializeLegacyPendingTask)
+  const pagination = buildPagination(items)
+  return {
+    items: pagination.data,
+    pagination: pagination.pagination,
+    requestId: 'mock-evaluations-pending',
+  }
+}
+
+function buildLegacyHistoryListResponse() {
+  const items = evaluationState.history.map(serializeLegacyHistoryItem)
+  const pagination = buildPagination(items)
+  return {
+    items: pagination.data,
+    pagination: pagination.pagination,
+    filters: {
+      school_year_labels: Array.from(
+        new Set(items.map((entry) => entry.period.school_year_label).filter(Boolean)),
+      ),
+      semesters: Array.from(new Set(items.map((entry) => entry.period.semester).filter(Boolean))),
+      assessment_periods: Array.from(
+        new Set(items.map((entry) => entry.period.assessment_period).filter(Boolean)),
+      ),
+    },
+    requestId: 'mock-evaluations-history',
+  }
 }
 
 const defaultTemplateDetails: TemplateDetailStub[] = [
@@ -2147,13 +2387,25 @@ const defaultEvaluationState: EvaluationState = {
       content: 'A new midterm evaluation assignment has been scheduled.',
       status: 'unread',
       createdAt: new Date(Date.now() - 3600000).toISOString(),
+      title: 'Evaluation assignment scheduled',
+      badgeLabel: 'Scheduled',
+      badgeTone: 'info',
+      actionLabel: 'Open',
+      actionPath: '/student/dashboard',
+      actionSearch: { view: 'home' },
     },
     {
       id: 802,
-      actionType: 'EVALUATION_ASSIGNMENT_REMINDER',
+      actionType: 'EVALUATION_ASSIGNMENT_STARTING_SOON',
       content: 'Your assigned evaluation starts in 3 days.',
       status: 'read',
       createdAt: new Date(Date.now() - 86400000).toISOString(),
+      title: 'Evaluation assignment starts soon',
+      badgeLabel: 'Starts Soon',
+      badgeTone: 'warning',
+      actionLabel: 'Open',
+      actionPath: '/student/dashboard',
+      actionSearch: { view: 'home' },
     },
   ],
   nextTemplateId: 4,
@@ -2539,8 +2791,886 @@ function hasWindowConflict(
   })
 }
 
+type FacultyDirectoryMockFaculty = {
+  faculty_user_id: number
+  faculty_id: string
+  full_name: string
+  department_name: string
+  university_name: string
+  latest_evaluation_score: number
+}
+
+const FACULTY_DIRECTORY_FACULTY: FacultyDirectoryMockFaculty[] = [
+  {
+    faculty_user_id: 11,
+    faculty_id: 'UCLM-FAC-001',
+    full_name: 'Dr. Alexander Y. Bucol',
+    department_name: 'College of Computer Studies',
+    university_name: 'University of Cebu Lapu-Lapu and Mandaue',
+    latest_evaluation_score: 0.842,
+  },
+  {
+    faculty_user_id: 14,
+    faculty_id: 'UCLM-FAC-004',
+    full_name: 'Engr. Virginia Verdun',
+    department_name: 'College of Computer Studies',
+    university_name: 'University of Cebu Lapu-Lapu and Mandaue',
+    latest_evaluation_score: 0.817,
+  },
+  {
+    faculty_user_id: 19,
+    faculty_id: 'UCLM-FAC-009',
+    full_name: 'Prof. Analou Cag-Ong',
+    department_name: 'College of Computer Studies',
+    university_name: 'University of Cebu Lapu-Lapu and Mandaue',
+    latest_evaluation_score: 0.806,
+  },
+  {
+    faculty_user_id: 24,
+    faculty_id: 'UCLM-FAC-011',
+    full_name: 'Ariana Morales',
+    department_name: 'Education and Communication',
+    university_name: 'University of Cebu Lapu-Lapu and Mandaue',
+    latest_evaluation_score: 0.714,
+  },
+]
+
+const FACULTY_DIRECTORY_SUBJECTS = [
+  { subject_id: 77, subject_code: 'CS-401', subject_name: 'Distributed Systems' },
+  { subject_id: 78, subject_code: 'CS-450', subject_name: 'Software Architecture' },
+]
+
+function cloneFacultyTemplateDetail(): FacultyTemplateDetailResponse {
+  return JSON.parse(
+    JSON.stringify(createDefaultFacultyAnalysisTemplateDetail()),
+  ) as FacultyTemplateDetailResponse
+}
+
+function resolveFacultyDirectoryDetailSource(value: string | null): AnalysisResultEvaluatorSource {
+  if (value === 'student') {
+    return 'student'
+  }
+  if (value === 'department_head') {
+    return 'department_head'
+  }
+  return 'combined'
+}
+
+function createFacultyDirectoryListItem(
+  faculty: FacultyDirectoryMockFaculty,
+): FacultyDirectoryListItem {
+  return {
+    faculty_user_id: faculty.faculty_user_id,
+    faculty_id: faculty.faculty_id,
+    full_name: faculty.full_name,
+    department: faculty.department_name,
+    latest_evaluation_score: faculty.latest_evaluation_score,
+    latest_evaluation_period: {
+      period_id: 301,
+      academic_year_id: 2,
+      semester_id: 5,
+      academic_year_label: '2025 - 2026',
+      semester_label: '2nd Semester',
+      assessment_period: 'final',
+      assessment_period_label: 'Final',
+    },
+  }
+}
+
+function createFacultyDirectoryListResponse(
+  search: string,
+  departmentId: number | null,
+  page: number,
+  pageSize: number,
+): FacultyDirectoryListResponse {
+  const tokens = search.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const available_departments = Array.from(
+    new Map(
+      FACULTY_DIRECTORY_FACULTY.map((faculty, index) => [
+        faculty.department_name,
+        {
+          department_id: index + 1,
+          department_name: faculty.department_name,
+        },
+      ]),
+    ).values(),
+  ).sort((left, right) => left.department_name.localeCompare(right.department_name))
+  const departmentNameById = new Map(
+    available_departments.map((department) => [
+      department.department_id,
+      department.department_name,
+    ]),
+  )
+  const selectedDepartmentName = departmentId != null ? departmentNameById.get(departmentId) : null
+  const filtered = FACULTY_DIRECTORY_FACULTY.map(createFacultyDirectoryListItem).filter((item) => {
+    if (selectedDepartmentName && item.department !== selectedDepartmentName) {
+      return false
+    }
+    if (tokens.length === 0) {
+      return true
+    }
+    const haystack = `${item.faculty_id} ${item.full_name} ${item.department ?? ''}`.toLowerCase()
+    return tokens.every((token) => haystack.includes(token))
+  })
+  const total_items = filtered.length
+  const total_pages = total_items === 0 ? 0 : Math.ceil(total_items / pageSize)
+  const currentPage = total_pages === 0 ? 1 : Math.min(Math.max(page, 1), total_pages)
+  const startIndex = (currentPage - 1) * pageSize
+
+  return {
+    items: filtered.slice(startIndex, startIndex + pageSize),
+    available_departments,
+    pagination: {
+      page: currentPage,
+      page_size: pageSize,
+      total_items,
+      total_pages,
+    },
+  }
+}
+
+function createFacultyDirectoryDetailResponse(
+  facultyUserId: number,
+  evaluationSource: AnalysisResultEvaluatorSource,
+  subjectId: number | null,
+): FacultyDirectoryDetailResponse | null {
+  const faculty = FACULTY_DIRECTORY_FACULTY.find((item) => item.faculty_user_id === facultyUserId)
+  if (!faculty) {
+    return null
+  }
+
+  const report = cloneFacultyTemplateDetail()
+  report.evaluator_source.selected = evaluationSource
+  report.subject_options = FACULTY_DIRECTORY_SUBJECTS
+
+  if (evaluationSource === 'student') {
+    report.collections.sections = report.collections.sections.filter(
+      (section) => section.evaluator_source === 'student',
+    )
+    report.summary.respondents_count = 27
+    report.summary.overall_evaluation_score = 0.874
+    report.summary.overall_numerical_score = 0.874
+    report.summary.qualitative_score = 0.91
+    report.selected_subject_id = subjectId ?? 77
+  } else if (evaluationSource === 'department_head') {
+    report.collections.sections = report.collections.sections.filter(
+      (section) => section.evaluator_source === 'department_head',
+    )
+    report.summary.respondents_count = 1
+    report.summary.overall_evaluation_score = 0.781
+    report.summary.overall_numerical_score = 0.781
+    report.summary.qualitative_score = 0.78
+    report.selected_subject_id = null
+  } else {
+    report.summary.respondents_count = 28
+    report.summary.overall_evaluation_score = faculty.latest_evaluation_score
+    report.summary.overall_numerical_score = faculty.latest_evaluation_score
+    report.summary.qualitative_score = 0.81
+    report.selected_subject_id = subjectId
+  }
+
+  return {
+    faculty_info: {
+      faculty_user_id: faculty.faculty_user_id,
+      faculty_id: faculty.faculty_id,
+      full_name: faculty.full_name,
+      department_name: faculty.department_name,
+      university_name: faculty.university_name,
+    },
+    filter_options: {
+      academic_years: [{ id: 2, label: '2025 - 2026' }],
+      semesters: [{ id: 5, academic_year_id: 2, label: '2nd Semester' }],
+      periods: [
+        {
+          period_id: 301,
+          academic_year_id: 2,
+          semester_id: 5,
+          academic_year_label: '2025 - 2026',
+          semester_label: '2nd Semester',
+          assessment_period: 'final',
+          assessment_period_label: 'Final',
+        },
+      ],
+      evaluation_sources: ['combined', 'student', 'department_head'],
+      subjects: FACULTY_DIRECTORY_SUBJECTS,
+    },
+    default_values: {
+      academic_year_id: 2,
+      semester_id: 5,
+      period_id: 301,
+      evaluation_source: evaluationSource,
+      subject_id: report.selected_subject_id,
+    },
+    respondent_count: report.summary.respondents_count,
+    rating_legend: [
+      { label: 'Excellent', range: '4.20 - 5.00' },
+      { label: 'Very Satisfactory', range: '3.40 - 4.19' },
+      { label: 'Satisfactory', range: '2.60 - 3.39' },
+      { label: 'Not Bad', range: '1.80 - 2.59' },
+      { label: 'Need Improvement', range: '1.00 - 1.79' },
+    ],
+    report,
+  }
+}
+
+function createFacultyDirectoryResolvedContext(
+  token: string,
+): FacultyDirectoryResolvedReportContext | null {
+  if (token === 'test-token') {
+    return {
+      report_type: 'summary',
+      scope: 'self',
+      academic_year: '2025-2026',
+      semester: 'second-semester',
+      period: 'final',
+      evaluation_source: 'combined',
+      subject: 'CS-401',
+      department_name: 'College of Computer Studies',
+      faculty_user_id: 11,
+      faculty_id: 'UCLM-FAC-001',
+      faculty_name: 'Dr. Alexander Y. Bucol',
+      origin: 'faculty_directory',
+    }
+  }
+
+  if (token.startsWith('faculty-directory-')) {
+    const facultyId = Number(token.replace('faculty-directory-', '').replace('-report', ''))
+    const faculty = FACULTY_DIRECTORY_FACULTY.find((item) => item.faculty_user_id === facultyId)
+    if (!faculty) {
+      return null
+    }
+    return {
+      report_type: 'summary',
+      scope: 'self',
+      academic_year: '2025-2026',
+      semester: 'second-semester',
+      period: 'final',
+      evaluation_source: 'combined',
+      subject: null,
+      department_name: faculty.department_name,
+      faculty_user_id: faculty.faculty_user_id,
+      faculty_id: faculty.faculty_id,
+      faculty_name: faculty.full_name,
+      origin: 'faculty_directory',
+    }
+  }
+
+  return null
+}
+
+function createDefaultDepartmentHeadAISuggestionFacultyOptions(): DepartmentHeadAISuggestionFacultyOptionsResponse {
+  return {
+    items: [
+      { faculty_id: 201, faculty_name: 'Prof. Elena Cruz' },
+      { faculty_id: 202, faculty_name: 'Prof. Marco Santos' },
+    ],
+  }
+}
+
+function createDefaultDepartmentHeadAISuggestionsResponse(): DepartmentHeadAISuggestionsGenerateResponse {
+  return {
+    scope: {
+      mode: 'self',
+      faculty_id: 2,
+      faculty_name: 'Eduardo Perez',
+    },
+    period: {
+      period_id: 81,
+      run_id: 301,
+      period_label: 'Midterm',
+      school_year_label: 'AY 2025 - 2026',
+      semester: '1st Semester',
+      assessment_period: 'midterm',
+      run_status: 'completed',
+    },
+    respondent_count: 24,
+    filter_context_label: 'Self · AY 2025 - 2026 · 1st Semester · midterm',
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    saved_suggestion: {
+      id: 9201,
+      generated_at: '2026-03-24T08:15:00+08:00',
+    },
+    suggestion_result: {
+      summary:
+        'Students consistently describe clear explanations and dependable classroom structure. The strongest improvement opportunity is creating more active participation moments and tighter feedback loops during the term.',
+      key_takeaway:
+        'Preserve your clarity while adding more structured interaction and faster formative feedback touchpoints.',
+      confidence_percentage: 84,
+      strengths: [
+        {
+          title: 'Instructional clarity',
+          description: 'Lessons are consistently described as understandable and well organized.',
+        },
+        {
+          title: 'Prepared delivery',
+          description:
+            'Feedback points to reliable pacing and clear lesson goals at the start of class.',
+        },
+        {
+          title: 'Subject command',
+          description: 'Comments indicate strong confidence in explaining complex concepts.',
+        },
+      ],
+      growth_areas: [
+        {
+          title: 'Interactive participation',
+          description:
+            'Students want more opportunities to ask, discuss, and respond during class.',
+        },
+        {
+          title: 'Feedback visibility',
+          description:
+            'Comment themes suggest students need clearer, more frequent progress feedback.',
+        },
+        {
+          title: 'Applied examples',
+          description:
+            'Some comments ask for more real-world or step-by-step examples in harder topics.',
+        },
+      ],
+      suggestions: [
+        {
+          title: 'Add short discussion checkpoints',
+          description:
+            'Pause after dense segments for a quick question or pair discussion before moving on.',
+        },
+        {
+          title: 'Use visible feedback routines',
+          description:
+            'Set a repeatable pattern for return times and short comments on student work.',
+        },
+        {
+          title: 'Increase worked examples',
+          description:
+            'Model one full example before independent practice when concepts become abstract.',
+        },
+      ],
+    },
+  }
+}
+
+function createDefaultFacultyAISuggestionsResponse(): FacultyAISuggestionsGenerateResponse {
+  return {
+    scope: {
+      mode: 'self',
+      faculty_id: 2,
+      faculty_name: 'Eduardo Perez',
+    },
+    period: {
+      period_id: 81,
+      run_id: 301,
+      period_label: 'Midterm',
+      school_year_label: 'AY 2025 - 2026',
+      semester: '1st Semester',
+      assessment_period: 'midterm',
+      run_status: 'completed',
+    },
+    selected_subject: {
+      subject_id: 77,
+      subject_code: 'CS101',
+      subject_name: 'Programming 1',
+    },
+    respondent_count: 18,
+    filter_context_label: 'AY 2025 - 2026 · 1st Semester · midterm · CS101',
+    evaluator_source: {
+      selected: 'combined',
+      available: ['combined', 'student', 'department_head'],
+    },
+    empty_state: {
+      is_empty: false,
+      reason: null,
+    },
+    saved_suggestion: {
+      id: 9101,
+      generated_at: '2026-03-24T08:10:00+08:00',
+    },
+    suggestion_result: {
+      summary:
+        'Students consistently describe clear explanations and dependable classroom structure. The strongest improvement opportunity is creating more active participation moments and tighter feedback loops during the term.',
+      key_takeaway:
+        'Preserve your clarity while adding more structured interaction and faster formative feedback touchpoints.',
+      confidence_percentage: 84,
+      strengths: [
+        { title: 'Strength 1', description: 'Description 1' },
+        { title: 'Strength 2', description: 'Description 2' },
+        { title: 'Strength 3', description: 'Description 3' },
+      ],
+      growth_areas: [
+        { title: 'Growth 1', description: 'Description 1' },
+        { title: 'Growth 2', description: 'Description 2' },
+        { title: 'Growth 3', description: 'Description 3' },
+      ],
+      suggestions: [
+        { title: 'Suggestion 1', description: 'Description 1' },
+        { title: 'Suggestion 2', description: 'Description 2' },
+        { title: 'Suggestion 3', description: 'Description 3' },
+      ],
+    },
+  }
+}
+
+function createDefaultFacultyAISuggestionRunDetail(): AISuggestionSavedRunDetail {
+  const response = createDefaultFacultyAISuggestionsResponse()
+  return {
+    id: 9101,
+    status: 'active',
+    generated_at: '2026-03-24T08:10:00+08:00',
+    archived_at: null,
+    model_name: 'gemini-2.5-flash-lite',
+    scope: response.scope,
+    period: response.period,
+    selected_subject: response.selected_subject,
+    respondent_count: response.respondent_count,
+    filter_context_label: response.filter_context_label,
+    evaluator_source: response.evaluator_source,
+    empty_state: response.empty_state,
+    suggestion_result: response.suggestion_result!,
+    can_archive: true,
+    can_delete: false,
+  }
+}
+
+function createDefaultDepartmentHeadAISuggestionRunDetail(): AISuggestionSavedRunDetail {
+  const response = createDefaultDepartmentHeadAISuggestionsResponse()
+  return {
+    id: 9201,
+    status: 'active',
+    generated_at: '2026-03-24T08:15:00+08:00',
+    archived_at: null,
+    model_name: 'gemini-2.5-flash-lite',
+    scope: response.scope,
+    period: response.period,
+    selected_subject: null,
+    respondent_count: response.respondent_count,
+    filter_context_label: response.filter_context_label,
+    evaluator_source: response.evaluator_source,
+    empty_state: response.empty_state,
+    suggestion_result: response.suggestion_result!,
+    can_archive: true,
+    can_delete: false,
+  }
+}
+
+function createDefaultFacultyAISuggestionRuns(): AISuggestionSavedRunListResponse {
+  const detail = createDefaultFacultyAISuggestionRunDetail()
+  return {
+    data: [
+      {
+        id: detail.id,
+        status: detail.status,
+        generated_at: detail.generated_at,
+        archived_at: detail.archived_at,
+        scope: detail.scope,
+        period: detail.period,
+        selected_subject: detail.selected_subject,
+        respondent_count: detail.respondent_count,
+        filter_context_label: detail.filter_context_label,
+        evaluator_source: detail.evaluator_source,
+        summary: detail.suggestion_result.summary,
+        confidence_percentage: detail.suggestion_result.confidence_percentage,
+        can_archive: detail.can_archive,
+        can_delete: detail.can_delete,
+      },
+    ],
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    filters: {
+      status: 'all',
+      scope: null,
+    },
+  }
+}
+
+function createDefaultDepartmentHeadAISuggestionRuns(): AISuggestionSavedRunListResponse {
+  const detail = createDefaultDepartmentHeadAISuggestionRunDetail()
+  return {
+    data: [
+      {
+        id: detail.id,
+        status: detail.status,
+        generated_at: detail.generated_at,
+        archived_at: detail.archived_at,
+        scope: detail.scope,
+        period: detail.period,
+        selected_subject: detail.selected_subject,
+        respondent_count: detail.respondent_count,
+        filter_context_label: detail.filter_context_label,
+        evaluator_source: detail.evaluator_source,
+        summary: detail.suggestion_result.summary,
+        confidence_percentage: detail.suggestion_result.confidence_percentage,
+        can_archive: detail.can_archive,
+        can_delete: detail.can_delete,
+      },
+    ],
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: 1,
+      total_pages: 1,
+    },
+    filters: {
+      status: 'all',
+      scope: 'all',
+    },
+  }
+}
+
+function createMockReportTimeframes() {
+  return {
+    academic_years: [
+      {
+        value: '2025-2026',
+        label: '2025 - 2026',
+        available: true,
+        disabled_reason: null,
+      },
+      {
+        value: '2024-2025',
+        label: '2024 - 2025',
+        available: true,
+        disabled_reason: null,
+      },
+    ],
+    semesters: {
+      '2025-2026': [
+        {
+          value: 'first-semester',
+          label: '1st Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'second-semester',
+          label: '2nd Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'summer',
+          label: 'Summer',
+          available: false,
+          disabled_reason: 'No completed evaluation data is available.',
+        },
+      ],
+      '2024-2025': [
+        {
+          value: 'first-semester',
+          label: '1st Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'second-semester',
+          label: '2nd Semester',
+          available: true,
+          disabled_reason: null,
+        },
+        {
+          value: 'summer',
+          label: 'Summer',
+          available: false,
+          disabled_reason: 'No completed evaluation data is available.',
+        },
+      ],
+    },
+    periods: {
+      '2025-2026': {
+        'first-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        'second-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        summer: [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: false,
+            disabled_reason: 'No completed midterm evaluation data is available.',
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: false,
+            disabled_reason: 'No completed final evaluation data is available.',
+          },
+        ],
+      },
+      '2024-2025': {
+        'first-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        'second-semester': [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: true,
+            disabled_reason: null,
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: true,
+            disabled_reason: null,
+          },
+        ],
+        summer: [
+          {
+            value: 'midterm',
+            label: 'Midterm',
+            available: false,
+            disabled_reason: 'No completed midterm evaluation data is available.',
+          },
+          {
+            value: 'final',
+            label: 'Final',
+            available: false,
+            disabled_reason: 'No completed final evaluation data is available.',
+          },
+        ],
+      },
+    },
+  }
+}
+
+function createMockReportDepartments() {
+  return {
+    departments: [
+      {
+        value: '12',
+        label: 'College of Computer Studies',
+        available: true,
+        disabled_reason: null,
+      },
+      {
+        value: '18',
+        label: 'College of Business and Accountancy',
+        available: true,
+        disabled_reason: null,
+      },
+      {
+        value: '29',
+        label: 'Maritime',
+        available: false,
+        disabled_reason: 'No completed evaluation data is available for this department.',
+      },
+    ],
+  }
+}
+
+function createMockReportSubjects() {
+  return {
+    subjects: [
+      {
+        value: 'CS-401',
+        label: 'CS-401 · Distributed Systems',
+        code: 'CS-401',
+        name: 'Distributed Systems',
+      },
+      {
+        value: 'CS-450',
+        label: 'CS-450 · Software Architecture',
+        code: 'CS-450',
+        name: 'Software Architecture',
+      },
+    ],
+  }
+}
+
 export function getEvaluationHandlers(): HttpHandler[] {
   return [
+    http.get(/\/api\/v1\/faculty-directory\/?$/, ({ request }) => {
+      const url = new URL(request.url)
+      const search = url.searchParams.get('search') ?? ''
+      const departmentId = Number(url.searchParams.get('department_id') ?? '')
+      const page = Number(url.searchParams.get('page') ?? '1')
+      const pageSize = Number(url.searchParams.get('page_size') ?? '5')
+
+      return HttpResponse.json(
+        createFacultyDirectoryListResponse(
+          search,
+          Number.isFinite(departmentId) ? departmentId : null,
+          Number.isFinite(page) ? page : 1,
+          Number.isFinite(pageSize) ? pageSize : 5,
+        ),
+        { status: 200 },
+      )
+    }),
+    http.get(/\/api\/v1\/faculty-directory\/report-context\/?$/, ({ request }) => {
+      const url = new URL(request.url)
+      const token = url.searchParams.get('token') ?? ''
+      const payload = createFacultyDirectoryResolvedContext(token)
+      if (!payload) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'INVALID_REPORT_CONTEXT_TOKEN',
+              message: 'The faculty-directory report context is invalid or expired.',
+            },
+          },
+          { status: 404 },
+        )
+      }
+      return HttpResponse.json(payload, { status: 200 })
+    }),
+    http.get(/\/api\/v1\/faculty-directory\/[^/]+\/?$/, ({ request }) => {
+      const url = new URL(request.url)
+      const facultyId = Number(url.pathname.split('/').filter(Boolean).at(-1))
+      const evaluationSource = resolveFacultyDirectoryDetailSource(
+        url.searchParams.get('evaluation_source'),
+      )
+      const subjectIdParam = url.searchParams.get('subject_id')
+      const subjectId = subjectIdParam && subjectIdParam.length > 0 ? Number(subjectIdParam) : null
+      const payload = createFacultyDirectoryDetailResponse(
+        facultyId,
+        evaluationSource,
+        Number.isFinite(subjectId ?? NaN) ? subjectId : null,
+      )
+      if (!payload) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'FACULTY_DIRECTORY_NOT_FOUND',
+              message: 'The selected faculty member is not available in your faculty directory.',
+            },
+          },
+          { status: 404 },
+        )
+      }
+      return HttpResponse.json(payload, { status: 200 })
+    }),
+    http.post(/\/api\/v1\/faculty-directory\/[^/]+\/generate-report-context\/?$/, ({ request }) => {
+      const url = new URL(request.url)
+      const segments = url.pathname.split('/').filter(Boolean)
+      const facultyId = Number(segments.at(-2))
+      return HttpResponse.json(
+        {
+          report_context_token: `faculty-directory-${facultyId}-report`,
+          redirect_url_to_reports_center_step_3: `?view=reports_center&report_context_token=faculty-directory-${facultyId}-report`,
+        },
+        { status: 200 },
+      )
+    }),
+    http.get(`${API_BASE_URL}/reports/available-timeframes`, () =>
+      HttpResponse.json(createMockReportTimeframes(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/reports/available-sources`, ({ request }) => {
+      const url = new URL(request.url)
+      const scope = url.searchParams.get('scope')
+      const departmentId = url.searchParams.get('department_id')
+      if (scope === 'department' && departmentId === '29') {
+        return HttpResponse.json(
+          {
+            combined: false,
+            students: false,
+            department_head: false,
+          },
+          { status: 200 },
+        )
+      }
+      return HttpResponse.json(
+        {
+          combined: true,
+          students: true,
+          department_head: true,
+        },
+        { status: 200 },
+      )
+    }),
+    http.get(`${API_BASE_URL}/reports/available-subjects`, ({ request }) => {
+      const url = new URL(request.url)
+      const source = url.searchParams.get('source')
+      if (source === 'department_head') {
+        return HttpResponse.json({ subjects: [] }, { status: 200 })
+      }
+      return HttpResponse.json(createMockReportSubjects(), { status: 200 })
+    }),
+    http.get(`${API_BASE_URL}/reports/available-departments`, () =>
+      HttpResponse.json(createMockReportDepartments(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/reports/summary-preview`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        scope?: 'self' | 'department' | 'university'
+        faculty_user_id?: number
+      }
+      const response = createDefaultReportSummaryPreviewResponse(payload.scope ?? 'university')
+      if (payload.scope === 'self' && payload.faculty_user_id === 11) {
+        response.identity = {
+          label: 'Faculty Name',
+          value: 'Dr. Alexander Y. Bucol',
+          subtext: 'College of Computer Studies',
+        }
+      }
+      return HttpResponse.json(response, { status: 200 })
+    }),
+    http.post(`${API_BASE_URL}/reports/generate`, async ({ request }) => {
+      const payload = (await request.json()) as {
+        report_type: 'summary' | 'data_export'
+        scope: string
+        academic_year: string
+      }
+      const bytes = new TextEncoder().encode(
+        payload.report_type === 'summary' ? 'Mock summary report payload' : 'Mock workbook payload',
+      )
+      const filename =
+        payload.report_type === 'summary'
+          ? `faculty-evaluation-summary-${payload.academic_year}.pdf`
+          : `faculty-evaluation-data-export-${payload.academic_year}.xlsx`
+      return HttpResponse.arrayBuffer(bytes.buffer, {
+        status: 200,
+        headers: {
+          'Content-Disposition': `attachment; filename="${filename}"`,
+          'Content-Type':
+            payload.report_type === 'summary'
+              ? 'application/pdf'
+              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        },
+      })
+    }),
     http.get(`${API_BASE_URL}/evaluations/analysis/results/faculty/records`, () =>
       HttpResponse.json(createDefaultFacultyAnalysisRecords(), { status: 200 }),
     ),
@@ -2556,8 +3686,83 @@ export function getEvaluationHandlers(): HttpHandler[] {
     http.get(`${API_BASE_URL}/evaluations/analysis/results/faculty/template-detail`, () =>
       HttpResponse.json(createDefaultFacultyAnalysisTemplateDetail(), { status: 200 }),
     ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs`, () =>
+      HttpResponse.json(createDefaultFacultyAISuggestionRuns(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101`, () =>
+      HttpResponse.json(createDefaultFacultyAISuggestionRunDetail(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101/archive`, () =>
+      HttpResponse.json(
+        {
+          ...createDefaultFacultyAISuggestionRunDetail(),
+          status: 'archived',
+          archived_at: '2026-03-24T09:00:00+08:00',
+          can_archive: false,
+          can_delete: true,
+        },
+        { status: 200 },
+      ),
+    ),
+    http.delete(
+      `${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101`,
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.get(
+      `${API_BASE_URL}/evaluations/ai-suggestions/faculty/runs/9101/export/pdf`,
+      () =>
+        new HttpResponse(new Blob(['faculty-pdf'], { type: 'application/pdf' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="ai-suggestions-faculty-9101.pdf"',
+          },
+        }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/faculty/generate`, () =>
+      HttpResponse.json(createDefaultFacultyAISuggestionsResponse(), { status: 200 }),
+    ),
     http.get(`${API_BASE_URL}/evaluations/analysis/results/department/records`, () =>
       HttpResponse.json(createDefaultDepartmentAnalysisRecords(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/faculty-options`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionFacultyOptions(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionRuns(), { status: 200 }),
+    ),
+    http.get(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionRunDetail(), { status: 200 }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201/archive`, () =>
+      HttpResponse.json(
+        {
+          ...createDefaultDepartmentHeadAISuggestionRunDetail(),
+          status: 'archived',
+          archived_at: '2026-03-24T09:05:00+08:00',
+          can_archive: false,
+          can_delete: true,
+        },
+        { status: 200 },
+      ),
+    ),
+    http.delete(
+      `${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201`,
+      () => new HttpResponse(null, { status: 204 }),
+    ),
+    http.get(
+      `${API_BASE_URL}/evaluations/ai-suggestions/department-head/runs/9201/export/pdf`,
+      () =>
+        new HttpResponse(new Blob(['department-pdf'], { type: 'application/pdf' }), {
+          status: 200,
+          headers: {
+            'Content-Type': 'application/pdf',
+            'Content-Disposition': 'attachment; filename="ai-suggestions-department-head-9201.pdf"',
+          },
+        }),
+    ),
+    http.post(`${API_BASE_URL}/evaluations/ai-suggestions/department-head/generate`, () =>
+      HttpResponse.json(createDefaultDepartmentHeadAISuggestionsResponse(), { status: 200 }),
     ),
     http.get(`${API_BASE_URL}/evaluations/analysis/results/department/dashboard`, () =>
       HttpResponse.json(createDefaultDepartmentDashboard(), { status: 200 }),
@@ -3634,23 +4839,10 @@ export function getEvaluationHandlers(): HttpHandler[] {
       })
     }),
     http.get(`${API_BASE_URL}/me/evaluations/pending`, () =>
-      HttpResponse.json({
-        groups: [
-          {
-            faculty_name: evaluationState.pendingTasks[0]?.faculty_name ?? 'Unknown',
-            subject_name: evaluationState.pendingTasks[0]?.subject_name ?? null,
-            tasks: evaluationState.pendingTasks,
-          },
-        ],
-        pending_count: evaluationState.pendingTasks.length,
-        requestId: 'mock-evaluations-pending',
-      }),
+      HttpResponse.json(buildLegacyPendingListResponse()),
     ),
     http.get(`${API_BASE_URL}/me/evaluations/history`, () =>
-      HttpResponse.json({
-        ...buildPagination(evaluationState.history),
-        requestId: 'mock-evaluations-history',
-      }),
+      HttpResponse.json(buildLegacyHistoryListResponse()),
     ),
     http.get(`${API_BASE_URL}/notifications`, () =>
       HttpResponse.json(buildNotificationListResponse(), { status: 200 }),
@@ -3665,6 +4857,14 @@ export function getEvaluationHandlers(): HttpHandler[] {
         )
       }
       notification.status = 'read'
+      return HttpResponse.text('', { status: 204 })
+    }),
+    http.post(`${API_BASE_URL}/notifications/acknowledge-all`, () => {
+      evaluationState.notifications.forEach((notification) => {
+        if (notification.status === 'unread') {
+          notification.status = 'read'
+        }
+      })
       return HttpResponse.text('', { status: 204 })
     }),
   ]

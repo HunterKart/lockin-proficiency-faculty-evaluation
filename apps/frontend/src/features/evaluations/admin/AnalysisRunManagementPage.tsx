@@ -6,11 +6,14 @@ import { toast } from 'sonner'
 
 import type {
   AnalysisRunDetail,
+  AnalysisRunIssue,
   AnalysisRunListItem,
   AnalysisRunStatus,
 } from '@/api/evaluations/analysis'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
+import { PageTableFillerRows, PageTableStateCard } from '@/components/common/page-table'
 import {
   StatusFilterDropdown,
   type StatusFilterOption,
@@ -20,6 +23,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Table,
   TableBody,
@@ -34,6 +38,7 @@ import {
   AnalysisWarningState,
 } from '@/features/evaluations/shared/AnalysisSurfaceState'
 import {
+  formatAnalysisAssessmentPeriodLabel,
   formatAnalysisCount,
   formatAnalysisRunStatus,
   formatAnalysisScoreComposition,
@@ -51,6 +56,7 @@ import { cn } from '@/lib/utils'
 
 const DEFAULT_PAGE_SIZE = 5
 const ALL_FILTER_VALUE = 'all'
+const ANALYSIS_RUN_TABLE_ROW_SKELETON_COUNT = 5
 
 type AnalysisRunAssessmentPeriod = 'midterm' | 'final'
 
@@ -152,6 +158,16 @@ function buildDynamicFilterOptions(values: string[]): StatusFilterOption<string>
   return values.map((value) => ({ value, label: value }))
 }
 
+function getIssueToneClassName(severity: AnalysisRunIssue['severity']): string {
+  if (severity === 'high') {
+    return 'border-destructive/30 bg-destructive/5'
+  }
+  if (severity === 'medium') {
+    return 'border-amber-300/60 bg-amber-50/80'
+  }
+  return 'border-border/70 bg-background'
+}
+
 function DetailMetricCard({
   label,
   value,
@@ -169,6 +185,184 @@ function DetailMetricCard({
       <p className="mt-2 text-lg font-semibold text-foreground">{value}</p>
       {description ? <p className="mt-1 text-xs text-muted-foreground">{description}</p> : null}
     </article>
+  )
+}
+
+function AnalysisRunsTable({
+  runs,
+  isLoading,
+  isError,
+  pageSize,
+  hasActiveFilters,
+  onRetry,
+  onClearFilters,
+  onOpenDetail,
+}: {
+  runs: AnalysisRunListItem[]
+  isLoading: boolean
+  isError: boolean
+  pageSize: number
+  hasActiveFilters: boolean
+  onRetry: () => void
+  onClearFilters: () => void
+  onOpenDetail: (runId: number) => void
+}): JSX.Element {
+  if (isLoading) {
+    return (
+      <Table className="table-fixed min-w-[1060px]" aria-hidden="true">
+        <TableHeader className="bg-muted/40">
+          <TableRow className="hover:bg-transparent">
+            <TableHead className="w-[39%] px-4 py-3">Evaluation Period</TableHead>
+            <TableHead className="w-[19%] px-4 py-3 text-center">Status</TableHead>
+            <TableHead className="w-[16%] px-4 py-3">Triggered</TableHead>
+            <TableHead className="w-[16%] px-4 py-3">Completed</TableHead>
+            <TableHead className="w-[10%] px-4 py-3 text-center">Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {Array.from({ length: ANALYSIS_RUN_TABLE_ROW_SKELETON_COUNT }).map((_, index) => (
+            <TableRow key={`analysis-run-row-skeleton-${index}`} className="hover:bg-transparent">
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-4/5" />
+                <Skeleton className="mt-2 h-3 w-3/5" />
+                <Skeleton className="mt-3 h-3 w-full" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="mx-auto h-6 w-24 rounded-full" />
+                <Skeleton className="mx-auto mt-2 h-3 w-24" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-5/6" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="h-4 w-5/6" />
+              </TableCell>
+              <TableCell className="px-4 py-4">
+                <Skeleton className="mx-auto h-9 w-9 rounded-md" />
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    )
+  }
+
+  if (isError) {
+    return (
+      <PageTableStateCard pageSize={pageSize} className="text-center">
+        <div className="flex flex-col items-center justify-center gap-3">
+          <p className="text-base font-semibold text-foreground">Unable to load analysis runs</p>
+          <p className="max-w-md text-sm text-muted-foreground">Please refresh or try again.</p>
+          <Button variant="outline" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      </PageTableStateCard>
+    )
+  }
+
+  if (runs.length === 0) {
+    return (
+      <PageTableStateCard pageSize={pageSize}>
+        <OperationalDataEmptyState
+          title={
+            hasActiveFilters ? 'No analysis runs match current filters' : 'No analysis runs yet'
+          }
+          description={
+            hasActiveFilters
+              ? 'Clear search or filters to review more analysis runs.'
+              : 'Runs will appear here after an evaluation period ends and the analysis queue begins processing.'
+          }
+          actionLabel={hasActiveFilters ? 'Clear filters' : undefined}
+          actionVariant="outline"
+          onAction={hasActiveFilters ? onClearFilters : undefined}
+        />
+      </PageTableStateCard>
+    )
+  }
+
+  return (
+    <Table className="table-fixed min-w-[1060px]" aria-label="Analysis runs">
+      <TableHeader className="bg-muted/40">
+        <TableRow className="hover:bg-transparent">
+          <TableHead className="w-[39%] px-4 py-3">Evaluation Period</TableHead>
+          <TableHead className="w-[19%] px-4 py-3 text-center">Status</TableHead>
+          <TableHead className="w-[16%] px-4 py-3">Triggered</TableHead>
+          <TableHead className="w-[16%] px-4 py-3">Completed</TableHead>
+          <TableHead className="w-[10%] px-4 py-3 text-center">Actions</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {runs.map((run) => (
+          <TableRow key={run.id}>
+            <TableCell className="px-4 py-3 align-middle">
+              <div className="space-y-2">
+                <div className="min-w-0 space-y-1">
+                  <p className="font-semibold text-foreground">{run.period_label}</p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {run.school_year_label} · {run.semester} ·{' '}
+                    {formatAnalysisAssessmentPeriodLabel(run.assessment_period)}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs leading-5 text-muted-foreground">
+                  <span>
+                    <span className="font-medium text-foreground">
+                      {formatAnalysisCount(run.submission_count)}
+                    </span>{' '}
+                    evaluation submissions
+                  </span>
+                  <span>
+                    <span className="font-medium text-foreground">
+                      {formatAnalysisCount(run.qualitative_response_count)}
+                    </span>{' '}
+                    qualitative responses
+                  </span>
+                </div>
+              </div>
+            </TableCell>
+            <TableCell className="px-4 py-3 align-middle">
+              <div className="flex flex-col items-center gap-2 text-center">
+                <Badge
+                  variant="outline"
+                  className={cn('font-medium', getAnalysisRunStatusToneClassName(run.status))}
+                >
+                  {formatAnalysisRunStatus(run.status)}
+                </Badge>
+                {getRunStatusHelperText(run) ? (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {getRunStatusHelperText(run)}
+                  </p>
+                ) : null}
+              </div>
+            </TableCell>
+            <TableCell className="px-4 py-3 align-middle text-sm text-foreground">
+              {formatAnalysisTimestamp(run.triggered_at)}
+            </TableCell>
+            <TableCell className="px-4 py-3 align-middle text-sm text-foreground">
+              {formatAnalysisTimestamp(run.completed_at)}
+            </TableCell>
+            <TableCell className="px-4 py-3 align-middle">
+              <div className="flex justify-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={`View analysis run details for ${run.period_label}`}
+                  onClick={() => onOpenDetail(run.id)}
+                >
+                  <Eye className="size-4" aria-hidden />
+                </Button>
+              </div>
+            </TableCell>
+          </TableRow>
+        ))}
+        {PageTableFillerRows({
+          colSpan: 5,
+          rowCount: runs.length,
+          pageSize,
+        })}
+      </TableBody>
+    </Table>
   )
 }
 
@@ -445,146 +639,57 @@ export default function AnalysisRunManagementPage(): JSX.Element {
         />
       ) : null}
 
-      {listQuery.isPending ? (
-        <AnalysisLoadingState label="Loading the latest analysis runs for this university." />
-      ) : null}
-
-      {listQuery.isError ? (
-        <AnalysisSurfaceState
-          title="We couldn’t load analysis runs"
-          description={resolveAnalysisErrorMessage(
-            listQuery.error,
-            'Try again after confirming the analysis pipeline flag and your admin session are active.',
-          )}
-          tone="error"
-        />
-      ) : null}
-
-      {!listQuery.isPending && !listQuery.isError && listQuery.data?.data.length === 0 ? (
-        <AnalysisSurfaceState
-          title={hasActiveFilters ? 'No runs match these filters' : 'No analysis runs yet'}
-          description={
-            hasActiveFilters
-              ? 'Try a broader search or clear one or more filters to see other analysis runs.'
-              : 'Runs will appear here after an evaluation period ends and the analysis queue begins processing.'
-          }
-        />
-      ) : null}
-
-      {!listQuery.isPending && !listQuery.isError && (listQuery.data?.data.length ?? 0) > 0 ? (
-        <section className="rounded-xl border border-border bg-card px-5 py-5 shadow-sm">
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Evaluation period</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Triggered</TableHead>
-                  <TableHead>Completed</TableHead>
-                  <TableHead className="text-right">Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {listQuery.data?.data.map((run) => (
-                  <TableRow key={run.id}>
-                    <TableCell className="align-top">
-                      <div className="space-y-2">
-                        <div className="space-y-1">
-                          <p className="font-medium text-foreground">{run.period_label}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {run.school_year_label} · {run.semester} · {run.assessment_period}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                          <span>
-                            <span className="font-medium text-foreground">
-                              {formatAnalysisCount(run.submission_count)}
-                            </span>{' '}
-                            evaluation submissions
-                          </span>
-                          <span>
-                            <span className="font-medium text-foreground">
-                              {formatAnalysisCount(run.qualitative_response_count)}
-                            </span>{' '}
-                            qualitative responses
-                          </span>
-                        </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <div className="space-y-2">
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            'font-medium',
-                            getAnalysisRunStatusToneClassName(run.status),
-                          )}
-                        >
-                          {formatAnalysisRunStatus(run.status)}
-                        </Badge>
-                        {getRunStatusHelperText(run) ? (
-                          <p className="text-xs text-muted-foreground">
-                            {getRunStatusHelperText(run)}
-                          </p>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                    <TableCell className="align-top">
-                      {formatAnalysisTimestamp(run.triggered_at)}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      {formatAnalysisTimestamp(run.completed_at)}
-                    </TableCell>
-                    <TableCell className="text-right align-top">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="icon"
-                        aria-label={`View analysis run details for ${run.period_label}`}
-                        onClick={() => setSelectedRunId(run.id)}
-                      >
-                        <Eye className="size-4" aria-hidden />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          <TablePagination
-            className="mt-4"
-            pagination={pagination}
-            onPageChange={(nextPage) =>
-              updateRouteSearch(
-                {
-                  analysisRunPage: nextPage === 1 ? undefined : String(nextPage),
-                },
-                false,
-              )
-            }
-            onPageSizeChange={(nextPageSize) =>
-              updateRouteSearch(
-                {
-                  analysisRunPageSize:
-                    nextPageSize === DEFAULT_PAGE_SIZE ? undefined : String(nextPageSize),
-                  analysisRunPage: undefined,
-                },
-                false,
-              )
-            }
-            disabled={listQuery.isFetching}
-            isUpdating={listQuery.isFetching}
-            updatingLabel="Refreshing runs"
+      <div className="overflow-hidden rounded-xl border border-border bg-background shadow-sm">
+        <div className="overflow-x-auto">
+          <AnalysisRunsTable
+            runs={listQuery.data?.data ?? []}
+            isLoading={listQuery.isPending && !listQuery.data}
+            isError={listQuery.isError && !listQuery.data}
+            pageSize={pagination.pageSize}
+            hasActiveFilters={hasActiveFilters}
+            onRetry={() => {
+              void listQuery.refetch()
+            }}
+            onClearFilters={resetFilters}
+            onOpenDetail={setSelectedRunId}
           />
-        </section>
-      ) : null}
+        </div>
+
+        {!listQuery.isPending && !listQuery.isError && (listQuery.data?.data.length ?? 0) > 0 ? (
+          <div className="border-t border-border px-4 py-3">
+            <TablePagination
+              pagination={pagination}
+              onPageChange={(nextPage) =>
+                updateRouteSearch(
+                  {
+                    analysisRunPage: nextPage === 1 ? undefined : String(nextPage),
+                  },
+                  false,
+                )
+              }
+              onPageSizeChange={(nextPageSize) =>
+                updateRouteSearch(
+                  {
+                    analysisRunPageSize:
+                      nextPageSize === DEFAULT_PAGE_SIZE ? undefined : String(nextPageSize),
+                    analysisRunPage: undefined,
+                  },
+                  false,
+                )
+              }
+              disabled={listQuery.isFetching}
+              isUpdating={listQuery.isFetching}
+              updatingLabel="Refreshing runs"
+            />
+          </div>
+        ) : null}
+      </div>
 
       <Dialog open={selectedRunId != null} onOpenChange={(open) => !open && setSelectedRunId(null)}>
-        <DialogContent className="w-[min(72rem,calc(100%-1.5rem))] max-w-none overflow-hidden p-0">
+        <DialogContent className="w-[calc(100%-1.5rem)] max-w-[calc(100%-1.5rem)] overflow-hidden p-0 sm:w-[min(82rem,calc(100vw-3rem))] sm:max-w-[min(82rem,calc(100vw-3rem))]">
           <div className="flex max-h-[min(88vh,52rem)] flex-col">
             <header className="border-b border-border/80 px-6 py-5">
-              <DialogTitle className="text-left text-xl">Analysis run details</DialogTitle>
+              <DialogTitle className="text-left text-xl">Analysis Run Details</DialogTitle>
               <DialogDescription className="mt-2 text-left">
                 Review run volume, batch-processing status, fallback usage, and the exact admin
                 actions allowed by the current run state.
@@ -605,7 +710,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                   </p>
                   <p className="text-sm text-muted-foreground">
                     {detailQuery.data.school_year_label} · {detailQuery.data.semester} ·{' '}
-                    {detailQuery.data.assessment_period}
+                    {formatAnalysisAssessmentPeriodLabel(detailQuery.data.assessment_period)}
                   </p>
                 </div>
               ) : null}
@@ -646,7 +751,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                   <section className="grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
                     <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
                       <h3 className="text-sm font-semibold text-foreground">
-                        Run identity and timing
+                        Run Identity and Timing
                       </h3>
                       <dl className="mt-4 grid gap-4 sm:grid-cols-2">
                         <div>
@@ -686,7 +791,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
 
                     <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
                       <h3 className="text-sm font-semibold text-foreground">
-                        Allowed admin actions
+                        Allowed Admin Actions
                       </h3>
                       <p className="mt-2 text-sm text-muted-foreground">
                         Failed runs can be rerun. Partial runs must be escalated to failed before a
@@ -707,7 +812,7 @@ export default function AnalysisRunManagementPage(): JSX.Element {
 
                   <section className="space-y-3">
                     <div>
-                      <h3 className="text-sm font-semibold text-foreground">Run volume summary</h3>
+                      <h3 className="text-sm font-semibold text-foreground">Run Volume Summary</h3>
                       <p className="mt-1 text-sm text-muted-foreground">
                         These counts describe evaluation submissions and qualitative responses, not
                         batch-processing rows.
@@ -726,19 +831,13 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                         label="Score composition"
                         value={formatAnalysisScoreComposition(detailQuery.data.score_composition)}
                       />
-                      <DetailMetricCard
-                        label="Fallback total"
-                        value={formatAnalysisCount(
-                          detailQuery.data.fallback_summary.total_fallback_count,
-                        )}
-                      />
                     </div>
                   </section>
 
                   <section className="space-y-3 rounded-xl border border-border/70 bg-card px-5 py-4">
                     <div>
                       <h3 className="text-sm font-semibold text-foreground">
-                        Batch processing summary
+                        Batch Processing Summary
                       </h3>
                       <p className="mt-1 text-sm text-muted-foreground">
                         These metrics refer to processing batches, not individual responses.
@@ -772,61 +871,57 @@ export default function AnalysisRunManagementPage(): JSX.Element {
                     </div>
                   </section>
 
-                  <section className="grid gap-5 lg:grid-cols-[0.95fr_1.05fr]">
+                  <section>
                     <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
-                      <h3 className="text-sm font-semibold text-foreground">Fallback summary</h3>
-                      <dl className="mt-4 space-y-3 text-sm">
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Response Gemini</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.response_gemini_count,
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Response primary fallback</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.response_primary_fallback_count,
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Keyphrase Gemini</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.keyphrase_gemini_count,
-                            )}
-                          </dd>
-                        </div>
-                        <div className="flex items-center justify-between gap-3">
-                          <dt className="text-muted-foreground">Keyphrase primary fallback</dt>
-                          <dd className="font-medium text-foreground">
-                            {formatAnalysisCount(
-                              detailQuery.data.fallback_summary.keyphrase_primary_fallback_count,
-                            )}
-                          </dd>
-                        </div>
-                      </dl>
-                    </article>
-
-                    <article className="rounded-xl border border-border/70 bg-card px-5 py-4">
-                      <h3 className="text-sm font-semibold text-foreground">Warnings and errors</h3>
-                      {detailQuery.data.error_summary.length === 0 ? (
+                      <h3 className="text-sm font-semibold text-foreground">Warnings and Errors</h3>
+                      {detailQuery.data.issues.length === 0 ? (
                         <p className="mt-4 text-sm text-muted-foreground">
-                          No recorded batch errors for this run.
+                          No recorded warnings or errors for this run.
                         </p>
                       ) : (
                         <ul className="mt-4 space-y-3">
-                          {detailQuery.data.error_summary.map((entry, index) => (
+                          {detailQuery.data.issues.map((issue, index) => (
                             <li
                               key={`${detailQuery.data.id}-error-${index}`}
-                              className="rounded-lg border border-border/70 bg-background px-3.5 py-3 text-sm text-muted-foreground"
+                              className={cn(
+                                'rounded-lg border px-3.5 py-3 text-sm text-muted-foreground',
+                                getIssueToneClassName(issue.severity),
+                              )}
                             >
-                              <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-5">
-                                {JSON.stringify(entry, null, 2)}
-                              </pre>
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="font-semibold text-foreground">{issue.title}</p>
+                                  <Badge variant="outline" className="font-medium capitalize">
+                                    {issue.severity}
+                                  </Badge>
+                                  {issue.affected_batch != null ? (
+                                    <Badge variant="outline" className="font-medium">
+                                      Batch {issue.affected_batch + 1}
+                                    </Badge>
+                                  ) : null}
+                                </div>
+                                <p className="text-sm text-foreground">{issue.summary}</p>
+                                <p className="text-sm text-muted-foreground">
+                                  Recommended action: {issue.recommended_action}
+                                </p>
+                                {issue.technical_details ? (
+                                  <details className="rounded-md border border-border/60 bg-background px-3 py-2">
+                                    <summary className="cursor-pointer text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                                      Technical details
+                                    </summary>
+                                    <div className="mt-2 space-y-2">
+                                      {issue.technical_code ? (
+                                        <p className="text-xs font-medium text-foreground">
+                                          Code: {issue.technical_code}
+                                        </p>
+                                      ) : null}
+                                      <pre className="overflow-x-auto whitespace-pre-wrap font-mono text-xs leading-5 text-muted-foreground">
+                                        {JSON.stringify(issue.technical_details, null, 2)}
+                                      </pre>
+                                    </div>
+                                  </details>
+                                ) : null}
+                              </div>
                             </li>
                           ))}
                         </ul>

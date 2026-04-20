@@ -16,7 +16,12 @@ def enqueue_reset_password_email(
     return enqueue_email_job(
         jobs.send_reset_password_email_job,
         queue_name=settings.email_queue_name,
-        kwargs={'recipient': recipient, 'token': token, 'flow': flow, 'request_id': request_id},
+        kwargs={
+            'recipient': recipient,
+            'token': token,
+            'flow': flow,
+            'request_id': request_id,
+        },
         flow=dispatch_flow,
         request_id=request_id,
         recipient=recipient,

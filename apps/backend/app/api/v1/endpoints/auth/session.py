@@ -20,7 +20,11 @@ from app.services.auth.cookie import (
     set_auth_cookie,
     set_refresh_cookie,
 )
-from app.services.auth.rbac import choose_primary_role, fetch_role_names, redirect_path_for_role
+from app.services.auth.rbac import (
+    choose_primary_role,
+    fetch_role_names,
+    redirect_path_for_role,
+)
 from app.services.auth.session_store import (
     AuthSessionStore,
     SessionIssueResult,

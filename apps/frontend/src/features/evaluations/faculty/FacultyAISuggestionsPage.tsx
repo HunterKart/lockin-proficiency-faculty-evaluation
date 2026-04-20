@@ -1,21 +1,43 @@
-import { useState, type JSX } from 'react'
-import {
-  FileText,
-  Info,
-  Lightbulb,
-  RefreshCcw,
-  Sparkles,
-  TrendingUp,
-  TriangleAlert,
-  Users,
-} from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { useEffect, useEffectEvent, useMemo, useState, type JSX } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useRouter, useRouterState } from '@tanstack/react-router'
+import { Archive, Download, Eye, LoaderCircle, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
+import { toast } from 'sonner'
 
+import type {
+  AISuggestionSavedRunDetail,
+  AISuggestionSavedRunSummary,
+  FacultyAISuggestionsGeneratePayload,
+  FacultyAISuggestionsGenerateResponse,
+  FacultyAISuggestionsReadinessResponse,
+} from '@/api/evaluations/ai-suggestions'
+import type { AnalysisResultEvaluatorSource, FacultyRecordItem } from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
+import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { SelectField, type SelectFieldOption } from '@/components/ui/select-field'
-import { AnalysisWarningState } from '@/features/evaluations/shared/AnalysisSurfaceState'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils'
+import { AISuggestionsSavedRunDetailPanel } from '@/features/evaluations/shared/AISuggestionsSavedRunDetail'
+import { resolveAnalysisErrorMessage } from '@/features/evaluations/shared/analysis-contract'
 import {
   dashboardControlBarContainerClassName,
   dashboardEnabledTriggerClassName,
@@ -23,510 +45,981 @@ import {
   dashboardSegmentedControlButtonClassName,
   dashboardSegmentedControlClassName,
 } from '@/features/evaluations/shared/dashboard-control-bar'
+import {
+  facultyAISuggestionRunDetailQueryOptions,
+  facultyAISuggestionRunsQueryOptions,
+  useFacultyAISuggestionReadiness,
+  useFacultyAISuggestionRunMutations,
+  useGenerateFacultyAISuggestions,
+} from '@/hooks/useFacultyAISuggestions'
+import {
+  facultyAnalysisTemplateDetailQueryOptions,
+  useFacultyAnalysisRecords,
+} from '@/hooks/useEvaluationAnalysis'
+import { parseApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 
 type TimeMode = 'current_period' | 'specific_period'
+type EvaluatorSourceValue = 'combined' | 'student' | 'department_head'
+type AISuggestionsMode = 'list' | 'generate' | 'detail'
 
-type FilterSelection = {
-  timeMode: TimeMode
-  academicYear: string
-  semester: string
-  period: string
-  subject: string
+type FacultyAISuggestionsRouteSearch = {
+  view?: string
+  aiSuggestionsMode?: AISuggestionsMode
+  aiSuggestionId?: string
+  aiSuggestionsPage?: string
+  aiSuggestionsPageSize?: string
+  aiSuggestionsStatus?: 'all' | 'active' | 'archived'
 }
 
-type InsightItem = {
-  title: string
-  body: string
+const OVERALL_SUBJECT_VALUE = 'overall'
+const DEFAULT_PAGE_SIZE = 5
+const STATUS_OPTIONS: SelectFieldOption[] = [
+  { value: 'all', label: 'All runs' },
+  { value: 'active', label: 'Active only' },
+  { value: 'archived', label: 'Archived only' },
+]
+
+function parsePositiveInt(value: string | undefined): number | undefined {
+  if (!value) return undefined
+  const parsed = Number.parseInt(value, 10)
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined
 }
 
-type SuggestionItem = {
-  title: string
-  body: string
+function formatAcademicYearLabel(label: string | null | undefined): string {
+  if (!label) {
+    return '—'
+  }
+  return label.replace(/(\d{4})\s*-\s*(\d{4})/, '$1 - $2')
 }
 
-type GeneratedInsight = {
-  confidenceScore: number
-  responseCount: number
-  summary: string
-  keyTakeaway: string
-  confidenceExplanation: string
+function formatShortPeriodLabel(assessmentPeriod: string | null | undefined): string {
+  const normalized = assessmentPeriod?.trim().toLowerCase()
+  if (!normalized) {
+    return '—'
+  }
+  return normalized.charAt(0).toUpperCase() + normalized.slice(1)
 }
 
-const ACADEMIC_YEAR_OPTIONS: SelectFieldOption[] = [
-  { value: 'all-academic-year', label: 'All Academic Year' },
-  { value: 'ay-2025-2026', label: 'AY 2025-2026' },
-  { value: 'ay-2024-2025', label: 'AY 2024-2025' },
-]
-
-const SEMESTER_OPTIONS: SelectFieldOption[] = [
-  { value: 'all-semester', label: 'All Semester' },
-  { value: 'first-semester', label: '1st Semester' },
-  { value: 'second-semester', label: '2nd Semester' },
-  { value: 'summer', label: 'Summer' },
-]
-
-const PERIOD_OPTIONS: SelectFieldOption[] = [
-  { value: 'all-period', label: 'All Period' },
-  { value: 'preliminary', label: 'Preliminary' },
-  { value: 'midterm', label: 'Midterm' },
-  { value: 'final', label: 'Final' },
-]
-
-const SUBJECT_OPTIONS: SelectFieldOption[] = [
-  { value: 'overall', label: 'Overall' },
-  { value: 'mathematics-101', label: 'Mathematics 101' },
-  { value: 'physics-202', label: 'Physics 202' },
-  { value: 'programming-1', label: 'Programming 1' },
-]
-
-const DEFAULT_FILTERS: FilterSelection = {
-  timeMode: 'current_period',
-  academicYear: 'all-academic-year',
-  semester: 'all-semester',
-  period: 'all-period',
-  subject: 'overall',
+function buildAcademicYearOptions(records: FacultyRecordItem[]): SelectFieldOption[] {
+  return Array.from(
+    new Set(records.map((record) => record.period.school_year_label).filter(Boolean)),
+  ).map((label) => ({ value: label as string, label: label as string }))
 }
 
-const STRENGTHS: InsightItem[] = [
-  {
-    title: 'Teaching Effectiveness',
-    body: 'Your ability to synthesize complex topics into digestible segments has led to a 15% increase in student comprehension scores this term.',
-  },
-  {
-    title: 'Professionalism',
-    body: 'Peer reviews consistently highlight your punctuality and proactive contribution to department-wide curriculum development initiatives.',
-  },
-  {
-    title: 'Subject Mastery',
-    body: 'Deep technical knowledge allows you to answer spontaneous student questions with historical context and real-world application examples.',
-  },
-]
-
-const GROWTH_AREAS: InsightItem[] = [
-  {
-    title: 'Lecture Pacing',
-    body: 'Analysis of session logs suggests the final 15 minutes of lectures are often rushed, potentially limiting time for Q&A.',
-  },
-  {
-    title: 'Interactive Engagement',
-    body: 'While lecture content is strong, there is a lower frequency of student-led discussion compared to peer benchmarks.',
-  },
-  {
-    title: 'Assessment Clarity',
-    body: 'Rubric expectations for mid-term projects were flagged by 12% of students as needing more specific examples.',
-  },
-]
-
-const ACTIONABLE_SUGGESTIONS: SuggestionItem[] = [
-  {
-    title: 'Add recap moments and quick polls',
-    body: 'Introduce 5-minute pauses every 20 minutes to ask questions or use digital polling tools to ensure class comprehension and increase active participation.',
-  },
-  {
-    title: 'Set explicit communication expectations',
-    body: 'Define specific hours for email replies in the syllabus (for example, allow 24-48 hours for responses during weekdays) to manage student expectations regarding responsiveness.',
-  },
-  {
-    title: 'Incorporate peer-to-peer discussions',
-    body: 'Dedicate time for small group activities where students can discuss complex topics before returning to the main lecture, reducing the one-directional feel.',
-  },
-]
-
-function getOptionLabel(options: SelectFieldOption[], value: string): string {
-  return options.find((option) => option.value === value)?.label ?? value
+function buildSemesterOptions(
+  records: FacultyRecordItem[],
+  academicYear: string,
+): SelectFieldOption[] {
+  return Array.from(
+    new Set(
+      records
+        .filter((record) => !academicYear || record.period.school_year_label === academicYear)
+        .map((record) => record.period.semester)
+        .filter(Boolean),
+    ),
+  ).map((label) => ({ value: label as string, label: label as string }))
 }
 
-function buildAnalysisBasis(selection: FilterSelection): string {
-  if (selection.timeMode === 'current_period') {
-    return 'Using your current evaluation period as the basis for this AI analysis.'
+function buildAssessmentPeriodOptions(
+  records: FacultyRecordItem[],
+  academicYear: string,
+  semester: string,
+): SelectFieldOption[] {
+  return records
+    .filter((record) => !academicYear || record.period.school_year_label === academicYear)
+    .filter((record) => !semester || record.period.semester === semester)
+    .filter((record) => record.period.period_id != null)
+    .map((record) => ({
+      value: String(record.period.period_id),
+      label: formatShortPeriodLabel(record.period.assessment_period),
+    }))
+}
+
+function buildErrorMessage(error: unknown): string {
+  return resolveAnalysisErrorMessage(
+    error,
+    'AI Suggestions could not be completed right now. Please try again later.',
+  )
+}
+
+function buildEmptyStateMessage(
+  result:
+    | Pick<FacultyAISuggestionsGenerateResponse, 'empty_state'>
+    | Pick<FacultyAISuggestionsReadinessResponse, 'empty_state'>
+    | null,
+  timeMode: TimeMode,
+): string {
+  const reason = result?.empty_state.reason
+  if (reason === 'no_completed_run') {
+    return 'No completed analysis run is available for the selected period yet.'
+  }
+  if (reason === 'no_results_for_filter') {
+    return 'No analyzed comment evidence is available for the selected evaluator source or subject yet.'
+  }
+  if (reason === 'no_scope_results') {
+    return timeMode === 'current_period'
+      ? 'Your current period does not have analyzed comment results available yet.'
+      : 'The selected period or subject does not have analyzed comment results available yet.'
+  }
+  return 'Select a period, subject, and evaluation source, then generate AI Suggestions to save a coaching-focused run.'
+}
+
+function EmptyState({ title, message }: { title: string; message: string }): JSX.Element {
+  return (
+    <section className="rounded-2xl border border-dashed border-border bg-background/60 px-6 py-14 text-center shadow-sm sm:px-8">
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="mx-auto inline-flex size-14 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Sparkles className="size-7" />
+        </div>
+        <h3 className="text-xl font-semibold text-foreground">{title}</h3>
+        <p className="text-sm leading-7 text-muted-foreground">{message}</p>
+      </div>
+    </section>
+  )
+}
+
+function ErrorState({ message }: { message: string }): JSX.Element {
+  return (
+    <section className="rounded-2xl border border-destructive/30 bg-destructive/5 px-6 py-6 shadow-sm">
+      <div className="flex items-start gap-3">
+        <TriangleAlert className="mt-0.5 size-5 text-destructive" />
+        <div className="space-y-1">
+          <h3 className="text-lg font-semibold text-foreground">Request failed</h3>
+          <p className="text-sm leading-6 text-muted-foreground">{message}</p>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function buildPaginationState(
+  page: number,
+  pageSize: number,
+  totalItems: number,
+  totalPages: number,
+): TablePaginationState {
+  return { page, pageSize, totalItems, totalPages }
+}
+
+function buildAcademicTermLabel(run: AISuggestionSavedRunSummary): string {
+  const subjectLabel =
+    run.selected_subject?.subject_code || run.selected_subject?.subject_name || 'Overall'
+
+  return [
+    formatAcademicYearLabel(run.period.school_year_label),
+    run.period.semester ?? '—',
+    formatShortPeriodLabel(run.period.assessment_period),
+    subjectLabel,
+  ].join(' · ')
+}
+
+function normalizeRouteSearch(
+  search: FacultyAISuggestionsRouteSearch,
+): FacultyAISuggestionsRouteSearch {
+  const next: FacultyAISuggestionsRouteSearch = {
+    ...search,
+    view: 'ai_suggestions',
   }
 
-  const parts = [
-    getOptionLabel(ACADEMIC_YEAR_OPTIONS, selection.academicYear),
-    getOptionLabel(SEMESTER_OPTIONS, selection.semester),
-    getOptionLabel(PERIOD_OPTIONS, selection.period),
-    getOptionLabel(SUBJECT_OPTIONS, selection.subject),
-  ]
+  if (next.aiSuggestionsMode === 'list') {
+    delete next.aiSuggestionsMode
+  }
+  if (next.aiSuggestionsPage === '1') {
+    delete next.aiSuggestionsPage
+  }
+  if (next.aiSuggestionsPageSize === String(DEFAULT_PAGE_SIZE)) {
+    delete next.aiSuggestionsPageSize
+  }
+  if (next.aiSuggestionsStatus === 'all') {
+    delete next.aiSuggestionsStatus
+  }
 
-  return `Using ${parts.join(' · ')} as the basis for this AI analysis.`
-}
-
-function buildGeneratedInsight(selection: FilterSelection): GeneratedInsight {
-  if (selection.timeMode === 'current_period') {
-    return {
-      confidenceScore: 94,
-      responseCount: 142,
-      summary:
-        'Your current-period evaluation data shows strong teaching effectiveness, professionalism, and subject clarity. The most consistent opportunity is to translate that expertise into more interactive class moments so students stay engaged through the full session.',
-      keyTakeaway:
-        'Focus on interactive learning techniques to bridge the gap between high subject knowledge and sustained student participation.',
-      confidenceExplanation:
-        'Based on 142 student responses from the current evaluation period, this analysis is highly reliable and reflects consistent feedback patterns.',
+  for (const key of Object.keys(next) as Array<keyof FacultyAISuggestionsRouteSearch>) {
+    if (next[key] === undefined || next[key] === '') {
+      delete next[key]
     }
   }
 
-  if (selection.subject !== 'overall') {
-    return {
-      confidenceScore: 88,
-      responseCount: 58,
-      summary:
-        'This subject-specific analysis shows that students value your clarity and preparedness, but they need more pause points and worked examples during dense lessons. The strongest gains will come from pacing refinement and clearer transitions between concepts.',
-      keyTakeaway:
-        'Use more structured checkpoints inside each lesson so students can absorb complex material before moving forward.',
-      confidenceExplanation:
-        'Based on 58 subject-specific responses, this analysis is reliable for targeted course-level improvements.',
-    }
+  return next
+}
+
+function routeSearchesMatch(
+  left: FacultyAISuggestionsRouteSearch,
+  right: FacultyAISuggestionsRouteSearch,
+): boolean {
+  const leftEntries = Object.entries(left)
+  const rightEntries = Object.entries(right)
+  if (leftEntries.length !== rightEntries.length) {
+    return false
   }
-
-  return {
-    confidenceScore: 91,
-    responseCount: 86,
-    summary:
-      'This period-focused review shows that your communication, preparedness, and classroom professionalism remain strong. The clearest growth opportunity is to create more visible opportunities for dialogue and reinforce expectations around feedback timelines.',
-    keyTakeaway:
-      'Prioritize mid-lesson engagement and clearer response-time expectations to improve the student experience in the selected period.',
-    confidenceExplanation:
-      'Based on 86 responses from the selected evaluation period, this analysis is dependable and highlights repeated trends.',
-  }
-}
-
-function EmptyState(): JSX.Element {
-  return (
-    <section
-      aria-label="AI suggestions empty state"
-      className="rounded-[1.75rem] border border-dashed border-border/80 bg-background/60 px-6 py-16 shadow-sm sm:px-10 sm:py-24"
-    >
-      <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
-        <div className="inline-flex size-24 items-center justify-center rounded-full bg-primary/10 text-primary">
-          <Sparkles className="size-12" />
-        </div>
-        <h3 className="mt-8 text-3xl font-semibold tracking-tight text-foreground">
-          No AI suggestions generated yet
-        </h3>
-        <p className="mt-4 max-w-xl text-base leading-8 text-muted-foreground">
-          Use the filters above and generate a preview to inspect the planned suggestion layout. Any
-          cards shown on this screen remain illustrative until live suggestion endpoints are wired.
-        </p>
-      </div>
-    </section>
-  )
-}
-
-function InsightListCard({
-  title,
-  icon: Icon,
-  items,
-}: {
-  title: string
-  icon: LucideIcon
-  items: InsightItem[]
-}): JSX.Element {
-  return (
-    <article className="rounded-[1.75rem] border border-border bg-card p-6 shadow-sm">
-      <div className="flex items-center gap-3 text-primary">
-        <Icon className="size-7" />
-        <h3 className="text-[1.8rem] font-semibold tracking-tight text-primary">{title}</h3>
-      </div>
-
-      <ul className="mt-6 space-y-5">
-        {items.map((item) => (
-          <li key={item.title} className="space-y-2 text-foreground">
-            <div className="flex items-start gap-3">
-              <span aria-hidden="true" className="mt-3 size-1.5 rounded-full bg-foreground" />
-              <div className="space-y-1.5">
-                <p className="text-[1.15rem] font-semibold leading-7">{item.title}</p>
-                <p className="text-base leading-8 text-muted-foreground">{item.body}</p>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </article>
-  )
-}
-
-function SummaryCard({
-  basisLabel,
-  insight,
-}: {
-  basisLabel: string
-  insight: GeneratedInsight
-}): JSX.Element {
-  return (
-    <section className="rounded-[1.75rem] border border-primary/20 bg-card p-6 shadow-sm sm:p-7">
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1.75fr)_20rem]">
-        <div className="space-y-5">
-          <div className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.12em] text-primary">
-            <Sparkles className="size-4" />
-            Generated by Gemini
-          </div>
-
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <h3 className="text-[2rem] font-semibold tracking-tight text-foreground">
-                Your AI Evaluation Summary
-              </h3>
-              <p className="text-sm font-medium text-muted-foreground">{basisLabel}</p>
-            </div>
-            <p className="max-w-4xl text-lg leading-9 text-foreground/90">{insight.summary}</p>
-          </div>
-
-          <div className="rounded-2xl border border-primary/20 bg-primary/5 p-5">
-            <p className="text-sm font-semibold uppercase tracking-[0.12em] text-primary">
-              Key Takeaway
-            </p>
-            <p className="mt-3 text-lg leading-8 text-foreground/90">{insight.keyTakeaway}</p>
-          </div>
-        </div>
-
-        <aside className="rounded-[1.5rem] border border-border bg-background/70 p-5 lg:border-l lg:border-l-primary/20">
-          <div className="flex items-center justify-between gap-3">
-            <h4 className="text-[1.05rem] font-semibold tracking-tight text-primary">
-              AI Confidence Meter
-            </h4>
-            <span className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-card px-3 py-1.5 text-sm text-foreground">
-              <Users className="size-4 text-primary" />
-              {insight.responseCount}
-            </span>
-          </div>
-
-          <div className="mt-6 space-y-4">
-            <div className="flex items-end justify-between gap-4">
-              <Progress value={insight.confidenceScore} className="h-2.5 bg-primary/15" />
-              <span className="text-[2.2rem] font-semibold tracking-tight text-primary">
-                {insight.confidenceScore}%
-              </span>
-            </div>
-
-            <div className="rounded-2xl border border-primary/20 bg-card p-4">
-              <div className="flex items-start gap-3">
-                <Info className="mt-0.5 size-5 text-primary" />
-                <p className="text-sm leading-7 text-muted-foreground">
-                  {insight.confidenceExplanation}
-                </p>
-              </div>
-            </div>
-          </div>
-        </aside>
-      </div>
-    </section>
-  )
-}
-
-function ActionableSuggestionsCard({ items }: { items: SuggestionItem[] }): JSX.Element {
-  return (
-    <section className="rounded-[1.75rem] border border-border bg-card p-6 shadow-sm sm:p-7">
-      <div className="flex items-center gap-3 text-primary">
-        <Lightbulb className="size-7" />
-        <h3 className="text-[1.9rem] font-semibold tracking-tight text-primary">
-          Actionable Suggestions
-        </h3>
-      </div>
-
-      <ol className="mt-7 space-y-5">
-        {items.map((item, index) => (
-          <li
-            key={item.title}
-            className="rounded-2xl border border-primary/20 bg-primary/5 p-5 transition-colors duration-200 hover:bg-primary/[0.08]"
-          >
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
-              <span className="inline-flex size-16 shrink-0 items-center justify-center rounded-full bg-primary text-3xl font-semibold text-primary-foreground shadow-sm">
-                {index + 1}
-              </span>
-              <div className="space-y-2">
-                <h4 className="text-[1.25rem] font-semibold tracking-tight text-foreground">
-                  {item.title}
-                </h4>
-                <p className="text-lg leading-8 text-muted-foreground">{item.body}</p>
-              </div>
-            </div>
-          </li>
-        ))}
-      </ol>
-    </section>
+  return leftEntries.every(
+    ([key, value]) => right[key as keyof FacultyAISuggestionsRouteSearch] === value,
   )
 }
 
 export default function FacultyAISuggestionsPage(): JSX.Element {
-  const [filters, setFilters] = useState<FilterSelection>(DEFAULT_FILTERS)
-  const [generatedSelection, setGeneratedSelection] = useState<FilterSelection | null>(null)
+  const router = useRouter()
+  const location = useRouterState({ select: (state) => state.location })
+  const routeSearch = useMemo(
+    () => (location.search as FacultyAISuggestionsRouteSearch | undefined) ?? {},
+    [location.search],
+  )
 
-  const hasResults = generatedSelection !== null
-  const showSpecificPeriodFilters = filters.timeMode === 'specific_period'
-  const generatedInsight = generatedSelection ? buildGeneratedInsight(generatedSelection) : null
-  const generatedBasisLabel = generatedSelection ? buildAnalysisBasis(generatedSelection) : null
-  const primaryActionLabel = hasResults ? 'Regenerate Preview' : 'Generate Preview'
+  const mode = routeSearch.aiSuggestionsMode ?? 'list'
+  const selectedRunId = parsePositiveInt(routeSearch.aiSuggestionId)
+  const page = parsePositiveInt(routeSearch.aiSuggestionsPage) ?? 1
+  const pageSize = parsePositiveInt(routeSearch.aiSuggestionsPageSize) ?? DEFAULT_PAGE_SIZE
+  const statusFilter = routeSearch.aiSuggestionsStatus ?? 'all'
 
-  const academicYearContainerClassName =
-    'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[10.625rem]'
-  const semesterContainerClassName =
-    'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[9.375rem]'
-  const periodContainerClassName = 'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[8.125rem]'
-  const subjectContainerClassName =
-    'w-full min-w-0 min-[1280px]:space-y-0 min-[1280px]:w-[11.25rem]'
+  const [timeMode, setTimeMode] = useState<TimeMode>('current_period')
+  const [academicYear, setAcademicYear] = useState('')
+  const [semester, setSemester] = useState('')
+  const [specificPeriodId, setSpecificPeriodId] = useState('')
+  const [subjectValue, setSubjectValue] = useState(OVERALL_SUBJECT_VALUE)
+  const [evaluatorSource, setEvaluatorSource] = useState<EvaluatorSourceValue>('combined')
+  const [emptyResult, setEmptyResult] = useState<FacultyAISuggestionsGenerateResponse | null>(null)
+  const [duplicateConflict, setDuplicateConflict] = useState<{
+    existingRunId: number
+    filterContextLabel: string
+  } | null>(null)
+  const [pendingPayload, setPendingPayload] = useState<FacultyAISuggestionsGeneratePayload | null>(
+    null,
+  )
+  const [archiveTarget, setArchiveTarget] = useState<
+    AISuggestionSavedRunSummary | AISuggestionSavedRunDetail | null
+  >(null)
+  const [deleteTarget, setDeleteTarget] = useState<
+    AISuggestionSavedRunSummary | AISuggestionSavedRunDetail | null
+  >(null)
+
+  const recordsQuery = useFacultyAnalysisRecords()
+  const generateMutation = useGenerateFacultyAISuggestions()
+  const { archiveRun, deleteRun, exportRunPdf, isArchiving, isDeleting, isExporting } =
+    useFacultyAISuggestionRunMutations()
+
+  const records = useMemo(() => recordsQuery.data?.records ?? [], [recordsQuery.data?.records])
+  const latestRecord = records[0] ?? null
+  const activeRecord =
+    timeMode === 'current_period'
+      ? latestRecord
+      : (records.find((record) => record.period.period_id === Number(specificPeriodId)) ?? null)
+  const activePeriodId = activeRecord?.period.period_id ?? null
+  const activeTimeframeId = activeRecord?.period.timeframe_id ?? null
+
+  const templateDetailQuery = useQuery({
+    ...facultyAnalysisTemplateDetailQueryOptions({
+      timeframeId: activeTimeframeId ?? 0,
+      evaluatorSource: evaluatorSource,
+      subjectId: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+    }),
+    enabled: mode === 'generate' && activeTimeframeId != null,
+  })
+  const listQuery = useQuery(
+    facultyAISuggestionRunsQueryOptions({
+      page,
+      page_size: pageSize,
+      status: statusFilter,
+    }),
+  )
+  const detailQuery = useQuery({
+    ...facultyAISuggestionRunDetailQueryOptions(selectedRunId ?? 0),
+    enabled: mode === 'detail' && selectedRunId != null,
+  })
+
+  const academicYearOptions = useMemo(() => buildAcademicYearOptions(records), [records])
+  const semesterOptions = useMemo(
+    () => buildSemesterOptions(records, academicYear),
+    [records, academicYear],
+  )
+  const periodOptions = useMemo(
+    () => buildAssessmentPeriodOptions(records, academicYear, semester),
+    [records, academicYear, semester],
+  )
+  const subjectOptions = useMemo<SelectFieldOption[]>(
+    () => [
+      { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
+      ...((templateDetailQuery.data?.subject_options ?? []).map((subject) => ({
+        value: String(subject.subject_id),
+        label: subject.subject_code
+          ? `${subject.subject_code} • ${subject.subject_name}`
+          : subject.subject_name,
+      })) satisfies SelectFieldOption[]),
+    ],
+    [templateDetailQuery.data?.subject_options],
+  )
+  const evaluatorSourceOptions = useMemo<SelectFieldOption[]>(
+    () => [
+      { value: 'combined', label: 'Combined' },
+      { value: 'student', label: 'Students' },
+      { value: 'department_head', label: 'Dept. Head' },
+    ],
+    [],
+  )
+  const pagination = useMemo(
+    () =>
+      buildPaginationState(
+        page,
+        pageSize,
+        listQuery.data?.pagination.total_items ?? 0,
+        listQuery.data?.pagination.total_pages ?? 0,
+      ),
+    [
+      listQuery.data?.pagination.total_items,
+      listQuery.data?.pagination.total_pages,
+      page,
+      pageSize,
+    ],
+  )
+  const readinessEnabled = mode === 'generate' && activePeriodId != null
+  const readinessQuery = useFacultyAISuggestionReadiness(
+    {
+      period_id: activePeriodId ?? 0,
+      subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+      evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+    },
+    readinessEnabled,
+  )
+  const readinessResponse = readinessQuery.data ?? null
+
+  const updateRouteSearch = (updates: Partial<FacultyAISuggestionsRouteSearch>, replace = true) => {
+    const nextSearch = normalizeRouteSearch({
+      ...routeSearch,
+      ...updates,
+    })
+    const currentSearch = normalizeRouteSearch(routeSearch)
+
+    if (routeSearchesMatch(currentSearch, nextSearch)) {
+      return
+    }
+
+    void router.navigate({
+      to: location.pathname,
+      replace,
+      search: nextSearch,
+    })
+  }
+
+  const resetGenerateState = useEffectEvent(() => {
+    setEmptyResult(null)
+    generateMutation.reset()
+  })
+
+  useEffect(() => {
+    if (mode !== 'generate') {
+      resetGenerateState()
+    }
+  }, [mode, resetGenerateState])
+
+  const canGenerate =
+    !generateMutation.isPending &&
+    readinessEnabled &&
+    !readinessQuery.isPending &&
+    !readinessQuery.isFetching &&
+    !readinessQuery.isError &&
+    !readinessResponse?.empty_state.is_empty
+
+  const readinessMessage = !readinessEnabled
+    ? null
+    : readinessQuery.isPending || readinessQuery.isFetching
+      ? 'Checking analyzed comment availability…'
+      : readinessQuery.isError
+        ? buildErrorMessage(readinessQuery.error)
+        : readinessResponse?.empty_state.is_empty
+          ? buildEmptyStateMessage(readinessResponse, timeMode)
+          : null
+
+  async function submitGeneration(
+    overrides: Partial<FacultyAISuggestionsGeneratePayload> = {},
+  ): Promise<void> {
+    if (!canGenerate || activePeriodId == null) {
+      return
+    }
+    const payload: FacultyAISuggestionsGeneratePayload = {
+      period_id: activePeriodId,
+      subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+      evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+      ...overrides,
+    }
+    setPendingPayload(payload)
+    setDuplicateConflict(null)
+    try {
+      const response = await generateMutation.mutateAsync(payload)
+      if (response.saved_suggestion?.id) {
+        setEmptyResult(null)
+        updateRouteSearch(
+          {
+            aiSuggestionsMode: 'detail',
+            aiSuggestionId: String(response.saved_suggestion.id),
+          },
+          false,
+        )
+        return
+      }
+      setEmptyResult(response)
+    } catch (error) {
+      const parsed = parseApiError(error)
+      if (parsed.code === 'AI_SUGGESTIONS_DUPLICATE_FILTER_EXISTS') {
+        const existingRunId =
+          typeof parsed.meta?.saved_run_id === 'number' ? parsed.meta.saved_run_id : null
+        if (existingRunId != null) {
+          setDuplicateConflict({
+            existingRunId,
+            filterContextLabel:
+              typeof parsed.meta?.filter_context_label === 'string'
+                ? parsed.meta.filter_context_label
+                : 'Selected filters',
+          })
+          return
+        }
+      }
+      throw error
+    }
+  }
+
+  async function handleExport(runId: number): Promise<void> {
+    try {
+      const { blob, filename } = await exportRunPdf(runId)
+      triggerBlobDownload(blob, filename)
+      toast.success('AI suggestion PDF exported.')
+    } catch (error) {
+      toast.error(buildErrorMessage(error))
+    }
+  }
+
+  async function confirmArchive(): Promise<void> {
+    if (!archiveTarget) return
+    try {
+      await archiveRun(archiveTarget.id)
+      toast.success('Saved AI suggestion archived.')
+      setArchiveTarget(null)
+    } catch (error) {
+      toast.error(buildErrorMessage(error))
+    }
+  }
+
+  async function confirmDelete(): Promise<void> {
+    if (!deleteTarget) return
+    try {
+      await deleteRun(deleteTarget.id)
+      toast.success('Archived AI suggestion deleted permanently.')
+      const deletedId = deleteTarget.id
+      setDeleteTarget(null)
+      if (selectedRunId === deletedId) {
+        updateRouteSearch({ aiSuggestionsMode: 'list', aiSuggestionId: undefined }, false)
+      }
+    } catch (error) {
+      toast.error(buildErrorMessage(error))
+    }
+  }
+
+  const renderList = () => {
+    return (
+      <section className="space-y-4">
+        <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
+          <div className="grid gap-4 sm:grid-cols-[15rem_minmax(0,1fr)]">
+            <SelectField
+              label="Status"
+              value={statusFilter}
+              onValueChange={(value) =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsStatus:
+                      value as FacultyAISuggestionsRouteSearch['aiSuggestionsStatus'],
+                    aiSuggestionsPage: '1',
+                  },
+                  false,
+                )
+              }
+              options={STATUS_OPTIONS}
+            />
+            <div className="rounded-xl border border-dashed border-border px-4 py-3 text-sm text-muted-foreground">
+              Archived runs stay viewable and exportable. Permanent deletion is only available after
+              archiving.
+            </div>
+          </div>
+        </div>
+
+        <section className="rounded-2xl border border-border bg-card shadow-sm">
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Generated</TableHead>
+                  <TableHead>Academic Term</TableHead>
+                  <TableHead>Source</TableHead>
+                  <TableHead>Respondents</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-[14rem] text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {listQuery.isPending && !listQuery.data ? (
+                  <PageTableMessageRow colSpan={6} pageSize={pagination.pageSize}>
+                    <div className="flex items-center gap-3 text-muted-foreground">
+                      <LoaderCircle className="size-5 animate-spin" />
+                      <p className="text-sm font-medium">Loading saved AI suggestions…</p>
+                    </div>
+                  </PageTableMessageRow>
+                ) : listQuery.isError ? (
+                  <PageTableMessageRow colSpan={6} pageSize={pagination.pageSize}>
+                    <ErrorState message={buildErrorMessage(listQuery.error)} />
+                  </PageTableMessageRow>
+                ) : !listQuery.data || listQuery.data.data.length === 0 ? (
+                  <PageTableMessageRow colSpan={6} pageSize={pagination.pageSize}>
+                    <EmptyState
+                      title="No saved AI suggestions yet"
+                      message="Generate your first AI suggestion run to start building a reusable history of saved outputs and exports."
+                    />
+                  </PageTableMessageRow>
+                ) : (
+                  <>
+                    {listQuery.data.data.map((run) => (
+                      <TableRow key={run.id}>
+                        <TableCell className="align-top text-sm text-muted-foreground">
+                          {new Date(run.generated_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <p className="text-sm font-medium text-foreground">
+                            {buildAcademicTermLabel(run)}
+                          </p>
+                        </TableCell>
+                        <TableCell className="align-top text-sm text-muted-foreground">
+                          {run.evaluator_source.selected === 'department_head'
+                            ? 'Department Head'
+                            : run.evaluator_source.selected === 'student'
+                              ? 'Students'
+                              : 'Combined'}
+                        </TableCell>
+                        <TableCell className="align-top text-sm text-muted-foreground">
+                          {run.respondent_count}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <Badge variant={run.status === 'archived' ? 'outline' : 'secondary'}>
+                            {run.status === 'archived' ? 'Archived' : 'Active'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`View saved AI suggestion ${run.id}`}
+                              onClick={() =>
+                                updateRouteSearch(
+                                  {
+                                    aiSuggestionsMode: 'detail',
+                                    aiSuggestionId: String(run.id),
+                                  },
+                                  false,
+                                )
+                              }
+                            >
+                              <Eye className="size-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`Export saved AI suggestion ${run.id} to PDF`}
+                              onClick={() => void handleExport(run.id)}
+                            >
+                              <Download className="size-4" aria-hidden="true" />
+                            </Button>
+                            {run.can_archive ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className="size-8"
+                                aria-label={`Archive saved AI suggestion ${run.id}`}
+                                onClick={() => setArchiveTarget(run)}
+                              >
+                                <Archive className="size-4" aria-hidden="true" />
+                              </Button>
+                            ) : null}
+                            {run.can_delete ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className="size-8"
+                                aria-label={`Delete saved AI suggestion ${run.id}`}
+                                onClick={() => setDeleteTarget(run)}
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {PageTableFillerRows({
+                      colSpan: 6,
+                      rowCount: listQuery.data.data.length,
+                      pageSize: pagination.pageSize,
+                    })}
+                  </>
+                )}
+              </TableBody>
+            </Table>
+          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-5 py-4">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={(nextPage) =>
+                  updateRouteSearch({ aiSuggestionsPage: String(nextPage) }, false)
+                }
+                onPageSizeChange={(nextPageSize) =>
+                  updateRouteSearch(
+                    {
+                      aiSuggestionsPage: '1',
+                      aiSuggestionsPageSize: String(nextPageSize),
+                    },
+                    false,
+                  )
+                }
+                isUpdating={listQuery.isFetching}
+                updatingLabel="Refreshing runs…"
+              />
+            </div>
+          ) : null}
+        </section>
+      </section>
+    )
+  }
+
+  const renderGenerate = () => {
+    const latestRecordLine = latestRecord?.period
+      ? [
+          formatAcademicYearLabel(latestRecord.period.school_year_label),
+          latestRecord.period.semester ?? '—',
+          formatShortPeriodLabel(latestRecord.period.assessment_period),
+        ].join(' · ')
+      : 'No completed analysis run available yet.'
+
+    return (
+      <section className="space-y-6">
+        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm">
+          <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+            <div className="space-y-4">
+              <div className="inline-flex rounded-full border border-border bg-muted/30 p-1">
+                {(
+                  [
+                    { value: 'current_period', label: 'Current Period' },
+                    { value: 'specific_period', label: 'Specific Period' },
+                  ] as const
+                ).map((option) => {
+                  const selected = timeMode === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={cn(
+                        'rounded-full px-4 py-2 text-sm font-medium transition',
+                        selected ? 'bg-primary text-primary-foreground' : 'text-muted-foreground',
+                      )}
+                      onClick={() => setTimeMode(option.value)}
+                    >
+                      {option.label}
+                    </button>
+                  )
+                })}
+              </div>
+
+              {timeMode === 'current_period' ? (
+                <div className="rounded-xl border border-border bg-muted/20 px-4 py-3 text-sm text-muted-foreground">
+                  {latestRecordLine}
+                </div>
+              ) : (
+                <div className={dashboardControlBarContainerClassName}>
+                  <div className="grid gap-4 lg:grid-cols-4">
+                    <SelectField
+                      label="Academic Year"
+                      value={academicYear}
+                      onValueChange={(value) => {
+                        setAcademicYear(value)
+                        setSemester('')
+                        setSpecificPeriodId('')
+                      }}
+                      options={academicYearOptions}
+                    />
+                    <SelectField
+                      label="Semester"
+                      value={semester}
+                      onValueChange={(value) => {
+                        setSemester(value)
+                        setSpecificPeriodId('')
+                      }}
+                      options={semesterOptions}
+                      disabled={!academicYear}
+                    />
+                    <SelectField
+                      label="Period"
+                      value={specificPeriodId}
+                      onValueChange={setSpecificPeriodId}
+                      options={periodOptions}
+                      disabled={!semester}
+                    />
+                    <SelectField
+                      label="Subject"
+                      value={subjectValue}
+                      onValueChange={setSubjectValue}
+                      options={subjectOptions}
+                      disabled={activePeriodId == null}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="flex flex-col gap-4">
+              <div className={dashboardEnabledTriggerClassName}>
+                <p className={dashboardFilterLabelClassName}>Evaluation Source</p>
+                <div className={dashboardSegmentedControlClassName}>
+                  {evaluatorSourceOptions.map((option) => {
+                    const selected = evaluatorSource === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        className={cn(
+                          dashboardSegmentedControlButtonClassName,
+                          selected && 'bg-primary text-primary-foreground',
+                        )}
+                        onClick={() => setEvaluatorSource(option.value as EvaluatorSourceValue)}
+                      >
+                        {option.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+              <div className="flex max-w-md flex-col items-end gap-2 text-right">
+                <Button
+                  type="button"
+                  className="min-w-44"
+                  onClick={() => void submitGeneration()}
+                  disabled={!canGenerate}
+                >
+                  {generateMutation.isPending ? (
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="size-4" aria-hidden="true" />
+                  )}
+                  Generate Suggestions
+                </Button>
+                {readinessMessage ? (
+                  <p
+                    className={cn(
+                      'text-sm leading-6',
+                      readinessQuery.isError ? 'text-destructive' : 'text-muted-foreground',
+                    )}
+                  >
+                    {readinessMessage}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {generateMutation.isError ? (
+          <ErrorState message={buildErrorMessage(generateMutation.error)} />
+        ) : null}
+        {!generateMutation.isError && emptyResult ? (
+          <EmptyState
+            title="No AI suggestions generated"
+            message={buildEmptyStateMessage(emptyResult, timeMode)}
+          />
+        ) : null}
+      </section>
+    )
+  }
+
+  const renderDetail = () => {
+    if (detailQuery.isPending) {
+      return (
+        <section className="rounded-2xl border border-border bg-card px-6 py-10 shadow-sm">
+          <div className="flex items-center gap-3 text-muted-foreground">
+            <LoaderCircle className="size-5 animate-spin" />
+            <p className="text-sm font-medium">Loading saved AI suggestion…</p>
+          </div>
+        </section>
+      )
+    }
+    if (detailQuery.isError || !detailQuery.data) {
+      return <ErrorState message={buildErrorMessage(detailQuery.error)} />
+    }
+    return (
+      <AISuggestionsSavedRunDetailPanel
+        detail={detailQuery.data}
+        onGenerateAnother={() =>
+          updateRouteSearch(
+            {
+              aiSuggestionsMode: 'generate',
+              aiSuggestionId: undefined,
+            },
+            false,
+          )
+        }
+        onExport={() => void handleExport(detailQuery.data.id)}
+        onArchive={() => setArchiveTarget(detailQuery.data)}
+        onDelete={() => setDeleteTarget(detailQuery.data)}
+        isArchiving={isArchiving}
+        isDeleting={isDeleting}
+        isExporting={isExporting}
+      />
+    )
+  }
 
   return (
-    <div className="space-y-6 pb-8">
+    <section className="space-y-6">
       <PageSectionIntro
         eyebrow="Evaluation Analytics"
         title="AI Suggestions"
-        description="Select evaluation data to generate AI-driven insights and actionable suggestions to improve your courses and teaching methodologies."
-        titleClassName="text-3xl font-semibold tracking-tight sm:text-4xl"
-        descriptionClassName="max-w-5xl text-base text-muted-foreground sm:text-lg"
-        className="space-y-2"
+        description="Save, review, archive, and export AI-generated coaching suggestions grounded in analyzed evaluation feedback."
         actions={
-          hasResults ? (
+          mode === 'list' ? (
             <Button
               type="button"
-              size="lg"
-              className="h-12 rounded-xl px-5"
-              aria-label="Preview Report"
+              onClick={() =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsMode: 'generate',
+                    aiSuggestionId: undefined,
+                  },
+                  false,
+                )
+              }
             >
-              <FileText className="mr-2 size-5" />
-              Preview Report
+              <Sparkles className="size-4" aria-hidden="true" />
+              Generate Suggestions
             </Button>
-          ) : null
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                updateRouteSearch(
+                  {
+                    aiSuggestionsMode: 'list',
+                    aiSuggestionId: undefined,
+                  },
+                  false,
+                )
+              }
+            >
+              Back to saved runs
+            </Button>
+          )
         }
       />
 
-      <AnalysisWarningState
-        title="Preview-only AI suggestions"
-        description="This screen is not wired to live analysis-pipeline suggestion endpoints in the current rollout. The filters remain available for UI validation, and any generated cards below use illustrative preview content rather than backend AI output."
-      />
+      {mode === 'generate' ? renderGenerate() : null}
+      {mode === 'detail' ? renderDetail() : null}
+      {mode === 'list' ? renderList() : null}
 
-      <section className={dashboardControlBarContainerClassName}>
-        <div className="flex flex-col gap-3 min-[1280px]:flex-row min-[1280px]:items-center min-[1280px]:justify-between min-[1280px]:gap-6">
-          <div className="flex flex-col gap-3 min-[1280px]:flex-row min-[1280px]:items-center min-[1280px]:gap-3">
-            <div
-              role="radiogroup"
-              aria-label="Time Mode"
-              className={dashboardSegmentedControlClassName}
-            >
-              {[
-                { value: 'current_period', label: 'Current Period' },
-                { value: 'specific_period', label: 'Specific Period' },
-              ].map((option) => {
-                const isActive = filters.timeMode === option.value
-
-                return (
-                  <Button
-                    key={option.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={isActive}
-                    variant="ghost"
-                    size="md"
-                    onClick={() =>
-                      setFilters((current) => ({
-                        ...current,
-                        timeMode: option.value as TimeMode,
-                      }))
-                    }
-                    className={cn(
-                      dashboardSegmentedControlButtonClassName,
-                      isActive
-                        ? 'bg-primary text-primary-foreground hover:bg-primary/95'
-                        : 'text-muted-foreground hover:bg-background/85 hover:text-foreground',
-                    )}
-                  >
-                    {option.label}
-                  </Button>
-                )
-              })}
-            </div>
-
-            {showSpecificPeriodFilters ? (
-              <div className="grid w-full gap-3 sm:grid-cols-2 min-[1280px]:flex min-[1280px]:w-auto min-[1280px]:flex-nowrap min-[1280px]:items-center">
-                <SelectField
-                  id="faculty-ai-suggestions-academic-year"
-                  label="Academic Year"
-                  value={filters.academicYear}
-                  onValueChange={(value) =>
-                    setFilters((current) => ({ ...current, academicYear: value }))
+      {duplicateConflict ? (
+        <Dialog open onOpenChange={(open) => !open && setDuplicateConflict(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Saved run already exists</DialogTitle>
+              <DialogDescription>
+                {duplicateConflict.filterContextLabel} already has a saved AI suggestion for the
+                same analysis run.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-3">
+              <Button type="button" variant="outline" onClick={() => setDuplicateConflict(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setDuplicateConflict(null)
+                  updateRouteSearch(
+                    {
+                      aiSuggestionsMode: 'detail',
+                      aiSuggestionId: String(duplicateConflict.existingRunId),
+                    },
+                    false,
+                  )
+                }}
+              >
+                View existing
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  const payload = pendingPayload
+                  setDuplicateConflict(null)
+                  if (payload) {
+                    void submitGeneration({ ...payload, confirm_regenerate: true })
                   }
-                  options={ACADEMIC_YEAR_OPTIONS}
-                  placeholder="All Academic Year"
-                  containerClassName={academicYearContainerClassName}
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                />
-                <SelectField
-                  id="faculty-ai-suggestions-semester"
-                  label="Semester"
-                  value={filters.semester}
-                  onValueChange={(value) =>
-                    setFilters((current) => ({ ...current, semester: value }))
-                  }
-                  options={SEMESTER_OPTIONS}
-                  placeholder="All Semester"
-                  containerClassName={semesterContainerClassName}
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                />
-                <SelectField
-                  id="faculty-ai-suggestions-period"
-                  label="Period"
-                  value={filters.period}
-                  onValueChange={(value) =>
-                    setFilters((current) => ({ ...current, period: value }))
-                  }
-                  options={PERIOD_OPTIONS}
-                  placeholder="All Period"
-                  containerClassName={periodContainerClassName}
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                />
-                <SelectField
-                  id="faculty-ai-suggestions-subject"
-                  label="Subject"
-                  value={filters.subject}
-                  onValueChange={(value) =>
-                    setFilters((current) => ({ ...current, subject: value }))
-                  }
-                  options={SUBJECT_OPTIONS}
-                  placeholder="Select Subject"
-                  containerClassName={subjectContainerClassName}
-                  labelClassName={dashboardFilterLabelClassName}
-                  triggerClassName={dashboardEnabledTriggerClassName}
-                />
-              </div>
-            ) : null}
-          </div>
+                }}
+              >
+                Generate new version
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
-          <div className="flex flex-col gap-3 min-[1280px]:flex-row min-[1280px]:items-center">
-            <div aria-hidden="true" className="hidden h-11 w-px bg-border/80 min-[1280px]:block" />
-            <Button
-              type="button"
-              size="lg"
-              onClick={() => setGeneratedSelection({ ...filters })}
-              className="h-11 rounded-xl px-5"
-            >
-              {hasResults ? (
-                <RefreshCcw className="mr-2 size-5" />
-              ) : (
-                <Sparkles className="mr-2 size-5" />
-              )}
-              {primaryActionLabel}
-            </Button>
-          </div>
-        </div>
-      </section>
+      {archiveTarget ? (
+        <Dialog open onOpenChange={(open) => !open && setArchiveTarget(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Archive saved AI suggestion</DialogTitle>
+              <DialogDescription>
+                This run will stay viewable and exportable, but permanent deletion will only be
+                allowed after archiving.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-3">
+              <Button type="button" variant="outline" onClick={() => setArchiveTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={() => void confirmArchive()} disabled={isArchiving}>
+                {isArchiving ? 'Archiving…' : 'Archive'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
 
-      {hasResults && generatedInsight && generatedBasisLabel ? (
-        <div className="space-y-6">
-          <SummaryCard basisLabel={generatedBasisLabel} insight={generatedInsight} />
-
-          <section className="grid gap-6 xl:grid-cols-2">
-            <InsightListCard title="Your Strengths" icon={TrendingUp} items={STRENGTHS} />
-            <InsightListCard title="Your Growth Areas" icon={TriangleAlert} items={GROWTH_AREAS} />
-          </section>
-
-          <ActionableSuggestionsCard items={ACTIONABLE_SUGGESTIONS} />
-        </div>
-      ) : (
-        <EmptyState />
-      )}
-    </div>
+      {deleteTarget ? (
+        <Dialog open onOpenChange={(open) => !open && setDeleteTarget(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete archived AI suggestion</DialogTitle>
+              <DialogDescription>
+                This permanently deletes the archived run and cannot be undone.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="gap-2 sm:gap-3">
+              <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => void confirmDelete()}
+                disabled={isDeleting}
+              >
+                {isDeleting ? 'Deleting…' : 'Delete permanently'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </section>
   )
 }

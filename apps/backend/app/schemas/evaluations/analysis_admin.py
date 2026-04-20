@@ -6,7 +6,11 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict
 
 from app.models.evaluations import TemplateMode
-from app.models.evaluations_analysis import AnalysisRunStatus, AnalysisScoreComposition
+from app.models.evaluations_analysis import (
+    AnalysisRunStatus,
+    AnalysisScoreComposition,
+    AnalysisTimeframeSourceKind,
+)
 
 
 class AnalysisRunPagination(BaseModel):
@@ -18,11 +22,14 @@ class AnalysisRunPagination(BaseModel):
 
 class AnalysisRunListItem(BaseModel):
     id: int
-    period_id: int
+    timeframe_id: int
+    period_id: int | None = None
+    source_kind: AnalysisTimeframeSourceKind
+    archive_id: int | None = None
     period_label: str
     school_year_label: str
     semester: str
-    assessment_period: str
+    assessment_period: str | None = None
     status: AnalysisRunStatus
     triggered_at: datetime
     completed_at: datetime | None = None
@@ -56,21 +63,23 @@ class AnalysisRunBatchSummary(BaseModel):
     failed: int
 
 
-class AnalysisRunFallbackSummary(BaseModel):
-    response_gemini_count: int
-    response_primary_fallback_count: int
-    keyphrase_gemini_count: int
-    keyphrase_primary_fallback_count: int
-    total_fallback_count: int
+class AnalysisRunIssue(BaseModel):
+    severity: str
+    title: str
+    summary: str
+    recommended_action: str
+    affected_batch: int | None = None
+    technical_code: str | None = None
+    technical_details: dict[str, Any] | None = None
 
 
 class AnalysisRunDetail(AnalysisRunListItem):
     no_responses: bool
     has_incomplete_results_warning: bool
     batch_summary: AnalysisRunBatchSummary
-    fallback_summary: AnalysisRunFallbackSummary
     error_count: int
     error_summary: list[dict[str, Any]]
+    issues: list[AnalysisRunIssue]
 
 
 class AnalysisRunActionResponse(BaseModel):

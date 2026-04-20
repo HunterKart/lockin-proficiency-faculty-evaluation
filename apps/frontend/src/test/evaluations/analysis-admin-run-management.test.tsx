@@ -109,16 +109,42 @@ describe('analysis admin run management integration', () => {
         701: createAnalysisRunDetail({
           ...runs.data[0],
           error_summary: [{ code: 'analysis_enqueue_failed' }],
+          issues: [
+            {
+              severity: 'high',
+              title: 'Run could not enter the worker queue',
+              summary:
+                'The system could not send this analysis run to the background workers. No processing started.',
+              recommended_action:
+                'Retry the run. If this keeps happening, ask technical support to check the queue workers.',
+              technical_code: 'analysis_enqueue_failed',
+              technical_details: { code: 'analysis_enqueue_failed' },
+            },
+          ],
         }),
         702: createAnalysisRunDetail({
           ...runs.data[1],
           has_incomplete_results_warning: true,
           error_summary: [{ code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE' }],
+          issues: [
+            {
+              severity: 'medium',
+              title: 'Part of the run timed out and was skipped',
+              summary:
+                'One batch exceeded its processing window or hit a temporary worker problem. The rest of the run may still be usable.',
+              recommended_action:
+                'Retry the run. If the same batch keeps failing, contact technical support with the run details.',
+              affected_batch: 0,
+              technical_code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+              technical_details: { code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE' },
+            },
+          ],
         }),
         703: createAnalysisRunDetail({
           ...runs.data[2],
           error_count: 0,
           error_summary: [],
+          issues: [],
           batch_summary: {
             total: 1,
             pending: 0,
@@ -126,13 +152,6 @@ describe('analysis admin run management integration', () => {
             completed: 1,
             skipped: 0,
             failed: 0,
-          },
-          fallback_summary: {
-            response_gemini_count: 0,
-            response_primary_fallback_count: 0,
-            keyphrase_gemini_count: 0,
-            keyphrase_primary_fallback_count: 0,
-            total_fallback_count: 0,
           },
         }),
       },
@@ -142,6 +161,7 @@ describe('analysis admin run management integration', () => {
     const user = userEvent.setup()
 
     expect(await screen.findByRole('heading', { name: 'Analysis Runs' })).toBeInTheDocument()
+    expect(await screen.findByText('Evaluation Period')).toBeVisible()
     const detailButtons = await screen.findAllByRole('button', {
       name: /View analysis run details/i,
     })
@@ -153,19 +173,24 @@ describe('analysis admin run management integration', () => {
     expect(failedRunRow).toHaveTextContent('evaluation submissions')
     expect(failedRunRow).toHaveTextContent('19')
     expect(failedRunRow).toHaveTextContent('qualitative responses')
+    expect(failedRunRow).toHaveTextContent('AY 2025 - 2026 · 1st Semester · Midterm')
 
     await user.click(detailButtons[0])
 
-    const failedDialog = await screen.findByRole('dialog', { name: /Analysis run details/i })
+    const failedDialog = await screen.findByRole('dialog', { name: 'Analysis Run Details' })
     expect(within(failedDialog).getByText(/^Evaluation submissions$/i)).toBeVisible()
     expect(within(failedDialog).getByText('32')).toBeVisible()
     expect(within(failedDialog).getByText(/^Qualitative responses$/i)).toBeVisible()
+    expect(within(failedDialog).getByText('AY 2025 - 2026 · 1st Semester · Midterm')).toBeVisible()
     expect(
       within(failedDialog).getByText(
         /These metrics refer to processing batches, not individual responses/i,
       ),
     ).toBeVisible()
-    expect(within(failedDialog).getByText(/analysis_enqueue_failed/i)).toBeVisible()
+    expect(within(failedDialog).getByText(/Run could not enter the worker queue/i)).toBeVisible()
+    expect(
+      within(failedDialog).getByText(/The system could not send this analysis run/i),
+    ).toBeVisible()
     const rerunButton = within(failedDialog).getByRole('button', { name: /Rerun analysis/i })
     expect(rerunButton).toBeVisible()
     expect(
@@ -178,15 +203,19 @@ describe('analysis admin run management integration', () => {
     expect(
       within(failedDialog).queryByText(/Completed runs stay view-only here/i),
     ).not.toBeInTheDocument()
-    expect(within(failedDialog).queryByText(/analysis_enqueue_failed/i)).not.toBeInTheDocument()
+    expect(
+      within(failedDialog).queryByText(/Run could not enter the worker queue/i),
+    ).not.toBeInTheDocument()
     expect(screen.getByText('Queued to start')).toBeVisible()
 
     await user.click(within(failedDialog).getAllByRole('button', { name: 'Close' })[0])
 
     await user.click(detailButtons[1])
 
-    const partialDialog = await screen.findByRole('dialog', { name: /Analysis run details/i })
-    expect(within(partialDialog).getByText(/ANALYSIS_BATCH_TRANSIENT_FAILURE/i)).toBeVisible()
+    const partialDialog = await screen.findByRole('dialog', { name: 'Analysis Run Details' })
+    expect(
+      within(partialDialog).getByText(/Part of the run timed out and was skipped/i),
+    ).toBeVisible()
     expect(within(partialDialog).getByRole('button', { name: /Escalate to failed/i })).toBeVisible()
     expect(
       within(partialDialog).queryByRole('button', { name: /Rerun analysis/i }),
@@ -200,7 +229,7 @@ describe('analysis admin run management integration', () => {
     await user.click(within(partialDialog).getAllByRole('button', { name: 'Close' })[0])
 
     await user.click(detailButtons[2])
-    const completedDialog = await screen.findByRole('dialog', { name: /Analysis run details/i })
+    const completedDialog = await screen.findByRole('dialog', { name: 'Analysis Run Details' })
     expect(within(completedDialog).getByText(/This run is locked/i)).toBeVisible()
     expect(
       within(completedDialog).queryByRole('button', { name: /Rerun analysis/i }),

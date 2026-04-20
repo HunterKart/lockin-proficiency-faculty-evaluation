@@ -22,6 +22,7 @@ from app.models.evaluations_analysis import (
     AnalysisEvaluatorRole,
     AnalysisScoreComposition,
     AnalysisSentimentLabel,
+    AnalysisTimeframeSourceKind,
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisQuantitativeAccumulator,
@@ -29,9 +30,18 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisRun,
     EvaluationAnalysisSubjectQuantitativeAccumulator,
 )
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationRecord,
+)
 from app.models.user import User
 from app.services.evaluations.analysis_keyphrases import is_domain_generic_keyphrase
 from app.services.evaluations.base import BaseEvaluationService
+from app.services.evaluations.historical_analysis_support import (
+    criterion_weight_map,
+    historical_archive_evaluator_role,
+    load_historical_template_structure,
+)
 
 _FOUR_DECIMAL_PLACES = Decimal('0.0001')
 _LIKERT_SCALE_MAX = {
@@ -41,7 +51,6 @@ _LIKERT_SCALE_MAX = {
 }
 _LIKERT_SCALE_MIN = Decimal('1')
 _PERCENT_BASE = Decimal('100')
-_LOW_CONFIDENCE_SOURCE_VALUES = {'primary_fallback'}
 NUMERICAL_SCORE_WEIGHT = Decimal('0.60')
 QUALITATIVE_SCORE_WEIGHT = Decimal('0.40')
 
@@ -167,7 +176,7 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         run: EvaluationAnalysisRun,
         evaluator_role_filter: AnalysisEvaluatorRole | None = None,
     ) -> AnalysisAggregationResult:
-        _period, role_contexts = await self._load_period_context(run=run)
+        _period, role_contexts = await self._load_run_context(run=run)
         question_rows = await self._load_question_rows(
             run_id=run.id,
             evaluator_role_filter=evaluator_role_filter,
@@ -184,14 +193,15 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
             run_id=run.id,
             evaluator_role_filter=evaluator_role_filter,
         )
-        faculty_scope = await self._load_faculty_scope(period_id=run.period_id)
+        faculty_scope = await self._load_faculty_scope(run=run)
         subject_results = self._build_subject_results(
             role_contexts=role_contexts,
             subject_question_rows=subject_question_rows,
         )
 
         question_rows_by_scope: dict[
-            tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+            tuple[int, AnalysisEvaluatorRole],
+            list[EvaluationAnalysisQuantitativeAccumulator],
         ] = defaultdict(list)
         for row in question_rows:
             question_rows_by_scope[(int(row.faculty_id), row.evaluator_role)].append(row)
@@ -330,11 +340,58 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
             faculty_with_no_results=missing_faculty_ids,
         )
 
-    async def _load_period_context(
+    async def _load_run_context(
         self,
         *,
         run: EvaluationAnalysisRun,
-    ) -> tuple[EvaluationPeriod, dict[AnalysisEvaluatorRole, _RoleAggregationContext]]:
+    ) -> tuple[EvaluationPeriod | None, dict[AnalysisEvaluatorRole, _RoleAggregationContext]]:
+        if run.timeframe.source_kind is AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE:
+            archive = await self.session.scalar(
+                select(HistoricalEvaluationArchive)
+                .options(
+                    selectinload(HistoricalEvaluationArchive.template),
+                    selectinload(HistoricalEvaluationArchive.template_version),
+                )
+                .where(HistoricalEvaluationArchive.id == run.timeframe.source_archive_id)
+            )
+            if archive is None:
+                raise RuntimeError(
+                    'Historical archive '
+                    f'{run.timeframe.source_archive_id} is missing during aggregation.'
+                )
+            structure = load_historical_template_structure(archive)
+            weight_map = criterion_weight_map(
+                structure,
+                normalized_weights=run.normalized_weights,
+            )
+            base_context = _RoleAggregationContext(
+                evaluator_role=historical_archive_evaluator_role(archive),
+                scale_max=_LIKERT_SCALE_MAX[LikertScale(structure.likert_scale)],
+                question_to_criterion={
+                    question.template_question_id: int(question.criterion_id)
+                    for question in structure.likert_questions
+                    if question.criterion_id is not None
+                },
+                criterion_weights={
+                    criterion_id: normalized_weight
+                    for criterion_id, (_, normalized_weight) in weight_map.items()
+                },
+            )
+            return None, {
+                AnalysisEvaluatorRole.STUDENT: _RoleAggregationContext(
+                    evaluator_role=AnalysisEvaluatorRole.STUDENT,
+                    scale_max=base_context.scale_max,
+                    question_to_criterion=dict(base_context.question_to_criterion),
+                    criterion_weights=dict(base_context.criterion_weights),
+                ),
+                AnalysisEvaluatorRole.DEPARTMENT_HEAD: _RoleAggregationContext(
+                    evaluator_role=AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+                    scale_max=base_context.scale_max,
+                    question_to_criterion=dict(base_context.question_to_criterion),
+                    criterion_weights=dict(base_context.criterion_weights),
+                ),
+            }
+
         period = await self.session.scalar(
             select(EvaluationPeriod)
             .options(
@@ -352,7 +409,10 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
 
         bindings_by_role = {binding.evaluator_role: binding for binding in period.assignments}
         contexts: dict[AnalysisEvaluatorRole, _RoleAggregationContext] = {}
-        for evaluator_role in (IntendedEvaluator.STUDENT, IntendedEvaluator.DEPARTMENT_HEAD):
+        for evaluator_role in (
+            IntendedEvaluator.STUDENT,
+            IntendedEvaluator.DEPARTMENT_HEAD,
+        ):
             binding = bindings_by_role[evaluator_role]
             role = AnalysisEvaluatorRole(evaluator_role.value)
             weights_by_role = (run.normalized_weights or {}).get(role.value, {})
@@ -438,8 +498,45 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
     async def _load_faculty_scope(
         self,
         *,
-        period_id: int,
+        run: EvaluationAnalysisRun,
     ) -> _FacultyScope:
+        if run.timeframe.source_kind is AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE:
+            archive_id = run.timeframe.source_archive_id
+            record_rows = (
+                await self.session.execute(
+                    select(
+                        HistoricalEvaluationRecord.faculty_user_id,
+                        HistoricalEvaluationRecord.department_id,
+                    ).where(
+                        HistoricalEvaluationRecord.archive_id == archive_id,
+                        HistoricalEvaluationRecord.faculty_user_id.is_not(None),
+                    )
+                )
+            ).all()
+            submitted_counts = dict(
+                Counter(
+                    int(faculty_id)
+                    for faculty_id, _department_id in record_rows
+                    if faculty_id is not None
+                )
+            )
+            expected_counts = dict(submitted_counts)
+            historical_departments_by_faculty: dict[int, set[int]] = defaultdict(set)
+            for faculty_id, department_id in record_rows:
+                if faculty_id is None or department_id is None:
+                    continue
+                historical_departments_by_faculty[int(faculty_id)].add(int(department_id))
+            department_by_faculty: dict[int, int | None] = {
+                faculty_id: (next(iter(department_ids)) if len(department_ids) == 1 else None)
+                for faculty_id, department_ids in historical_departments_by_faculty.items()
+            }
+            return _FacultyScope(
+                expected_counts=expected_counts,
+                submitted_counts=submitted_counts,
+                department_by_faculty=department_by_faculty,
+            )
+
+        period_id = run.period_id
         task_rows = (
             (
                 await self.session.execute(
@@ -490,7 +587,8 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
         run: EvaluationAnalysisRun,
         role_contexts: dict[AnalysisEvaluatorRole, _RoleAggregationContext],
         question_rows_by_scope: dict[
-            tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+            tuple[int, AnalysisEvaluatorRole],
+            list[EvaluationAnalysisQuantitativeAccumulator],
         ],
         criterion_rows_by_scope: dict[
             tuple[int, AnalysisEvaluatorRole],
@@ -525,11 +623,14 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
 
         completion_rate = self._safe_ratio(numerator=submitted_count, denominator=expected_count)
         if run.form_config_type is TemplateMode.SHARED:
-            question_averages, criterion_averages, quantitative_score, normalized_score = (
-                self._build_shared_quantitative_values(
-                    question_rows=all_question_rows,
-                    context=role_contexts[AnalysisEvaluatorRole.STUDENT],
-                )
+            (
+                question_averages,
+                criterion_averages,
+                quantitative_score,
+                normalized_score,
+            ) = self._build_shared_quantitative_values(
+                question_rows=all_question_rows,
+                context=role_contexts[AnalysisEvaluatorRole.STUDENT],
             )
             score_composition = run.score_composition
             criterion_averages_decimal = {
@@ -691,20 +792,7 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
             return None
 
         analyzed_rows = [row for row in qualitative_rows if not row.skipped]
-        low_confidence_response_count = sum(
-            1
-            for row in analyzed_rows
-            if bool(row.low_confidence)
-            or (
-                row.analysis_source is not None
-                and (
-                    row.analysis_source.value
-                    if hasattr(row.analysis_source, 'value')
-                    else str(row.analysis_source)
-                )
-                in _LOW_CONFIDENCE_SOURCE_VALUES
-            )
-        )
+        low_confidence_response_count = sum(1 for row in analyzed_rows if bool(row.low_confidence))
         if not analyzed_rows:
             qualitative_score = None
             dominant_sentiment = None
@@ -1086,7 +1174,11 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
                 )
             dominant_label = max(
                 label_counts,
-                key=lambda label: (label_counts[label], label_confidence_totals[label], label),
+                key=lambda label: (
+                    label_counts[label],
+                    label_confidence_totals[label],
+                    label,
+                ),
             )
             keywords.append(
                 {

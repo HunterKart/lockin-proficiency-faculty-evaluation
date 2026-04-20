@@ -12,7 +12,11 @@ from fastapi import Depends, Request
 from fastapi.security import OAuth2PasswordRequestForm
 from fastapi_users import BaseUserManager, FastAPIUsers, IntegerIDMixin
 from fastapi_users import exceptions as user_exceptions
-from fastapi_users.authentication import AuthenticationBackend, CookieTransport, JWTStrategy
+from fastapi_users.authentication import (
+    AuthenticationBackend,
+    CookieTransport,
+    JWTStrategy,
+)
 from fastapi_users.exceptions import InvalidPasswordException, UserInactive
 from fastapi_users.jwt import generate_jwt
 from fastapi_users_db_sqlalchemy import SQLAlchemyUserDatabase
@@ -128,7 +132,10 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         return user
 
     async def is_auth_permitted(self, user: User) -> bool:
-        if not user.is_active or user.status in {UserStatus.INACTIVE, UserStatus.LOCKED}:
+        if not user.is_active or user.status in {
+            UserStatus.INACTIVE,
+            UserStatus.LOCKED,
+        }:
             return False
         if user.university_id is None:
             return True
@@ -139,7 +146,7 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
             .where(UserRole.user_id == user.id)
         )
         roles = {RoleName(row[0]) for row in roles_result.all()}
-        if RoleName.SUPER_ADMIN in roles:
+        if RoleName.PLATFORM_ADMIN in roles:
             return True
 
         university = await self.user_db.session.get(University, user.university_id)
@@ -223,7 +230,11 @@ class UserManager(IntegerIDMixin, BaseUserManager[User, int]):
         except EmailEnqueueError as exc:  # pragma: no cover - defensive: never block flow
             logger.warning(
                 'forgot_password.email_enqueue_failed',
-                extra={'user_id': user.id, 'reason': str(exc), 'request_id': request_id},
+                extra={
+                    'user_id': user.id,
+                    'reason': str(exc),
+                    'request_id': request_id,
+                },
             )
 
         ip_address = ''

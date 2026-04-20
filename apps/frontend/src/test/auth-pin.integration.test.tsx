@@ -88,7 +88,7 @@ describe('Elevated login PIN flow', () => {
       ),
       http.post(`${API_BASE_URL}/api/v1/auth/pin/verify`, async () =>
         HttpResponse.json(
-          { role: 'super_admin', tenantId: 1, redirectPath: '/dashboard/super-admin' },
+          { role: 'platform_admin', tenantId: 1, redirectPath: '/dashboard/super-admin' },
           { status: 200 },
         ),
       ),
@@ -96,7 +96,7 @@ describe('Elevated login PIN flow', () => {
         HttpResponse.json(
           {
             userId: 10,
-            role: 'super_admin',
+            role: 'platform_admin',
             tenantId: 1,
             redirectPath: '/dashboard/super-admin',
           },

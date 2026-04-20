@@ -18,7 +18,7 @@ If guidance conflicts, follow this order:
 4. `helpful-standards/*`
 5. `README.md` and `DEVELOPER-SETUP.md`
 6. `docs/*`
-7. `specs/*` and planning notes
+7. Archived planning artifacts and legacy notes
 
 Use `docs/README.md` as the quick map for where those documents live.
 
@@ -37,6 +37,13 @@ Read the scoped guides as soon as the task shape is clear:
 - Migrations, persistence, FastAPI endpoints, SQLAlchemy, MySQL, timezone handling, or background jobs: open `apps/backend/AGENTS.md` immediately.
 - React routes, auth UI, API client behavior, shadcn/ui work, Vitest, or MSW: open `apps/frontend/AGENTS.md` immediately. If the task also includes UI/UX planning, visual design, or frontend UI code, follow the Codex UI/UX skill policy below.
 - Auth or account flows, session and navigation behavior, shared API contracts, or repo-root changes that touch both apps: read both scoped guides before editing.
+
+## Codex communication and compression policy
+
+- For Codex tasks, when `Caveman` plugin capabilities are available in the active environment, use `caveman:caveman` in `full` mode by default for repo-facing natural-language output. Treat this as the required default for status updates, plans, findings, review notes, summaries, and final handoff messages unless clarity, safety, or irreversible actions require temporarily fuller wording.
+- Prefer other `Caveman` plugin capabilities when they fit, especially `caveman:compress` for natural-language governance-doc maintenance.
+- When editing authoritative natural-language docs such as `AGENTS.md`, scoped `AGENTS.md`, `.specify/memory/constitution.md`, `GEMINI.md`, `docs/README.md`, or similar standards/memory files, use `caveman:compress` when it is available and safe for that file. Preserve headings, code blocks, inline code, links, commands, file paths, and policy meaning exactly.
+- If the active environment lacks those `Caveman` capabilities, keep the same terse, high-signal, low-filler style manually rather than reverting to verbose assistant prose.
 
 ## Codex UI/UX skill policy
 
@@ -99,14 +106,15 @@ Do:
 - Read the relevant code before editing; do not rely on guesses.
 - Prefer existing repo patterns over introducing new abstractions.
 - Design shared behavior to be reusable across roles; put policy differences in configuration and permissions rather than duplicated code.
-- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, do not add a second footer summary or bespoke pagination controls beside `TablePagination`, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
+- Keep operational data tables and matrix-style admin lists on the shared frontend standard: reuse `TablePagination`, debounce query inputs, reset pagination on query changes, do not add a second footer summary or bespoke pagination controls beside `TablePagination`, hide pagination and its footer shell entirely when the current result set has zero rows, and use explicit action controls instead of row-click as the primary record-opening pattern unless a documented exception is approved.
+- Page-level paginated tables and matrices must keep a stable body footprint through shared state rows/cards in `apps/frontend/src/components/common/page-table.tsx`. Keep loading, empty, and error shells consistent without rendering fake blank data rows to pad partially filled pages.
 - Keep errors user-safe and traceable with a `requestId`.
 - Use environment variables and `.env` files; update the relevant `.env.example` file when settings change.
 - Use `git worktree` or a clean rebase for pre-`apps/` legacy branches; do not expect one working tree to safely carry both layouts.
 - Use RQ for long-running or heavy work rather than blocking request handlers or ad hoc background work.
 - Keep active "how to run it" docs current when commands, paths, CI behavior, environment variables, or runtime behavior change.
 - Keep the repo-local backend virtual environment at `apps/backend/.venv`; treat other repo-local `.venv` paths as invalid and remove them rather than teaching tools to support multiple locations.
-- Label future-only behavior in `docs/` and `specs/` as `Planned` or `Direction`.
+- Label future-only behavior in `docs/` as `Planned` or `Direction`.
 
 Do not:
 
@@ -178,6 +186,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Frontend test architecture, batching, or performance guardrail changes: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/testing-guidelines.md`, `GEMINI.md`, and `.specify/memory/constitution.md` together when the change affects how contributors should write or run tests.
 - Shared theme switching, color-mode motion, or shell-level presentation rules: update `helpful-standards/ui-ux-principles.md` and `apps/frontend/AGENTS.md` together.
 - Shared data-table or matrix interaction rules such as pagination, search/filter coupling, and row-vs-action behavior: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and `docs/README.md` together.
+- Agent communication/compression policy and `Caveman` skill guidance: update this file, both scoped `AGENTS.md`, `.specify/memory/constitution.md`, `docs/README.md`, `GEMINI.md`, and the relevant `helpful-standards/*` docs together when the caveman policy changes, including the default `caveman:caveman` `full`-mode requirement when it changes.
 - Codex UI/UX guardrails: update this file, `apps/frontend/AGENTS.md`, `helpful-standards/ui-ux-principles.md`, and the doc-index files when the frontend skill policy or fallback rules change.
 
 ## Tooling and infra notes
@@ -197,7 +206,7 @@ When behavior changes, update the docs that describe current behavior so humans 
 
 ## Skills and recovery
 
-- Use repo skills when they fit the task, especially `uncodixfy` for UI/UX or frontend UI work when it is available and `frontend-design` for UI and visual work. Prefer Plan Mode for planning; if `create-plan` is still installed locally, treat it as an optional legacy helper.
+- Use repo skills when they fit the task, especially `caveman:caveman` for repo-facing natural-language output, `caveman:compress` for authoritative natural-language doc maintenance, `uncodixfy` for UI/UX or frontend UI work when it is available, and `frontend-design` for UI and visual work. Prefer Plan Mode for planning; if `create-plan` is still installed locally, treat it as an optional legacy helper.
 - Use `intent-guard` only for scoped, evidence-based evaluation of a concrete target such as a skill, prompt, spec, plan, task list, contract, implementation, or review artifact. Invoke it when the task is to inspect what already exists, judge gaps or contradictions, and report only grounded findings or a clean `No material issues found` outcome.
 - Do not use `intent-guard` for vague repo-wide criticism, generic brainstorming, forced issue-finding, solutioning before analysis, repair/redesign tasks that are not asking for review, or requests without a bounded artifact or inspectable evidence. If the fit is poor, narrow the scope first, identify or ask for the target artifact when needed, and say that a grounded `intent-guard` review is not appropriate yet rather than inventing issues.
 - Before invoking `intent-guard`, confirm three things: there is a concrete bounded target, the task is evaluative rather than generative redesign, and the scope is narrow enough to support evidence-based review. Correct use: “Review this skill file and its tests for false-positive risk.” Incorrect use: “Use `intent-guard` to criticize the repo and find anything wrong.”
@@ -209,9 +218,9 @@ When behavior changes, update the docs that describe current behavior so humans 
 - Use it when: the request is a review or evaluation task with a bounded target such as a skill, spec, plan, tasks file, contract, prompt, implementation slice, or findings file.
 - Do not use it when: the request is broad critique with no target, open-ended brainstorming, premature solutioning, generic redesign, or speculative quality commentary with no grounded basis.
 - Common misuse:
-    - “Use `intent-guard` as a generic critic and find problems anywhere.”
-    - “Run `intent-guard` so we have at least one finding.”
-    - “Use `intent-guard` to design the solution before reviewing the current artifact.”
-    - “Run `intent-guard` on the whole repo” without a bounded surface.
+  - “Use `intent-guard` as a generic critic and find problems anywhere.”
+  - “Run `intent-guard` so we have at least one finding.”
+  - “Use `intent-guard` to design the solution before reviewing the current artifact.”
+  - “Run `intent-guard` on the whole repo” without a bounded surface.
 - Poor-fit behavior: narrow the scope, identify the artifact to inspect, avoid invoking `intent-guard` on vague requests, and state plainly when a grounded `intent-guard` review is not appropriate yet.
 - Maintenance note: keep misuse prevention mainly in agent guidance and eval coverage. Do not keep bloating the core `intent-guard` skill to compensate for poor routing.

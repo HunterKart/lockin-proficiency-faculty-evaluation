@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     JSON,
@@ -31,7 +31,7 @@ class NotificationStatus(str, Enum):
 
 
 class Notification(Base):
-    """Lightweight in-app notification for Super Admin events."""
+    """Lightweight in-app notification for platform-admin events."""
 
     __tablename__ = 'notifications'
 
@@ -47,6 +47,11 @@ class Notification(Base):
     action_type: Mapped[str] = mapped_column(String(100), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     delivery_methods: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
+    metadata_: Mapped[dict[str, Any] | None] = mapped_column(
+        'metadata',
+        JSON,
+        nullable=True,
+    )
     status: Mapped[str] = mapped_column(
         SAEnum(
             NotificationStatus,

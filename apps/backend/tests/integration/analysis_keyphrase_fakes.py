@@ -49,45 +49,10 @@ def patch_noop_keyphrase_service(monkeypatch) -> FakeKeyphraseService:
 
 def patch_generic_keyphrase_service(
     monkeypatch,
-    *,
-    include_seeded_gemini_keyphrase: bool = False,
 ) -> FakeKeyphraseService:
     def _result_factory(
         text: str, parent_sentiment_label: str
     ) -> tuple[KeyphraseAnalysisResult, ...]:
-        if (
-            include_seeded_gemini_keyphrase
-            and text == 'The class had uneven support and confusing lessons.\nSecond line'
-        ):
-            return (
-                KeyphraseAnalysisResult(
-                    keyphrase_text='class',
-                    normalized_keyphrase='class',
-                    sentiment_source='inherited',
-                    sentiment_label=parent_sentiment_label,
-                    analysis_source=None,
-                    confidence_score=None,
-                    low_confidence=False,
-                ),
-                KeyphraseAnalysisResult(
-                    keyphrase_text='had uneven',
-                    normalized_keyphrase='have uneven',
-                    sentiment_source='analyzed',
-                    sentiment_label='neutral',
-                    analysis_source='gemini',
-                    confidence_score=0.7,
-                    low_confidence=False,
-                ),
-                KeyphraseAnalysisResult(
-                    keyphrase_text='confusing lessons',
-                    normalized_keyphrase='confuse lesson',
-                    sentiment_source='analyzed',
-                    sentiment_label='negative',
-                    analysis_source='primary',
-                    confidence_score=0.98,
-                    low_confidence=False,
-                ),
-            )
         return (
             KeyphraseAnalysisResult(
                 keyphrase_text='clarity',
@@ -101,10 +66,10 @@ def patch_generic_keyphrase_service(
             KeyphraseAnalysisResult(
                 keyphrase_text='steady guidance',
                 normalized_keyphrase='steady guidance',
-                sentiment_source='analyzed',
+                sentiment_source='inherited',
                 sentiment_label=parent_sentiment_label,
-                analysis_source='primary',
-                confidence_score=0.8,
+                analysis_source=None,
+                confidence_score=None,
                 low_confidence=False,
             ),
         )

@@ -14,13 +14,11 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisKeyphrase,
     EvaluationAnalysisQualitativeResponse,
 )
-from app.services.evaluations.analysis_sentiment import GeminiSentimentInferenceResult
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_evaluation_analysis_ingestion import (
     _analysis_test_settings,
-    _assert_decimal,
     _patch_task_materialization,
     _PreparedPrimaryCase,
     _run_period_analysis,
@@ -28,12 +26,6 @@ from tests.integration.test_evaluation_analysis_ingestion import (
 )
 
 pytestmark = pytest.mark.asyncio
-
-
-@dataclass(frozen=True, slots=True)
-class _GeminiCase:
-    result: GeminiSentimentInferenceResult | None = None
-    error: Exception | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,36 +44,15 @@ class _FakeNlp:
         return self._mappings[text]
 
 
-class _FakeKeywordExtractor:
-    def __init__(self, mappings: dict[str, list[tuple[str, float]]]) -> None:
-        self._mappings = mappings
-
-    def extract_keywords(
-        self,
-        docs: str,
-        *,
-        candidates=None,
-        keyphrase_ngram_range=(1, 1),
-        stop_words='english',
-        top_n=5,
-    ) -> list[tuple[str, float]]:
-        _ = (candidates, keyphrase_ngram_range, stop_words, top_n)
-        return list(self._mappings[docs])
-
-
 class _FakeAuthoritativeSentimentService:
     def __init__(
         self,
         *,
         primary_cases: dict[str, _PreparedPrimaryCase],
-        gemini_cases: dict[str, _GeminiCase],
         threshold: float,
-        gemini_enabled: bool,
     ) -> None:
         self._primary_cases = primary_cases
-        self._gemini_cases = gemini_cases
         self._threshold = threshold
-        self._gemini_enabled = gemini_enabled
         self.calls: list[dict[str, object] | None] = []
 
     def prepare_text(self, text: str) -> analysis_sentiment_service.PreparedPrimarySentimentText:
@@ -99,41 +70,15 @@ class _FakeAuthoritativeSentimentService:
     ) -> analysis_sentiment_service.AuthoritativeSentimentResult:
         self.calls.append({'text': text, 'metadata': metadata})
         inference = self._primary_cases[text].inference
-        if not self._gemini_enabled or inference.primary_confidence_score >= self._threshold:
-            return analysis_sentiment_service.AuthoritativeSentimentResult(
-                primary_sentiment_label=inference.primary_sentiment_label,
-                primary_confidence_score=inference.primary_confidence_score,
-                primary_sentiment_distribution=inference.primary_sentiment_distribution,
-                sentiment_label=inference.primary_sentiment_label,
-                confidence_score=inference.primary_confidence_score,
-                sentiment_distribution=inference.primary_sentiment_distribution,
-                analysis_source='primary',
-                low_confidence=False,
-            )
-
-        gemini_case = self._gemini_cases[text]
-        if gemini_case.error is not None:
-            return analysis_sentiment_service.AuthoritativeSentimentResult(
-                primary_sentiment_label=inference.primary_sentiment_label,
-                primary_confidence_score=inference.primary_confidence_score,
-                primary_sentiment_distribution=inference.primary_sentiment_distribution,
-                sentiment_label=inference.primary_sentiment_label,
-                confidence_score=inference.primary_confidence_score,
-                sentiment_distribution=inference.primary_sentiment_distribution,
-                analysis_source='primary_fallback',
-                low_confidence=True,
-            )
-
-        assert gemini_case.result is not None
         return analysis_sentiment_service.AuthoritativeSentimentResult(
             primary_sentiment_label=inference.primary_sentiment_label,
             primary_confidence_score=inference.primary_confidence_score,
             primary_sentiment_distribution=inference.primary_sentiment_distribution,
-            sentiment_label=gemini_case.result.sentiment_label,
-            confidence_score=gemini_case.result.confidence_score,
-            sentiment_distribution=gemini_case.result.sentiment_distribution,
-            analysis_source='gemini',
-            low_confidence=False,
+            sentiment_label=inference.primary_sentiment_label,
+            confidence_score=inference.primary_confidence_score,
+            sentiment_distribution=inference.primary_sentiment_distribution,
+            analysis_source='primary',
+            low_confidence=inference.primary_confidence_score < self._threshold,
         )
 
 
@@ -141,15 +86,11 @@ def _patch_authoritative_sentiment_service(
     monkeypatch,
     *,
     primary_cases: dict[str, _PreparedPrimaryCase],
-    gemini_cases: dict[str, _GeminiCase],
     threshold: float,
-    gemini_enabled: bool,
 ) -> _FakeAuthoritativeSentimentService:
     fake_service = _FakeAuthoritativeSentimentService(
         primary_cases=primary_cases,
-        gemini_cases=gemini_cases,
         threshold=threshold,
-        gemini_enabled=gemini_enabled,
     )
     monkeypatch.setattr(
         analysis_sentiment_service.AuthoritativeSentimentService,
@@ -177,7 +118,6 @@ def _patch_keyphrase_service(
         classmethod(
             lambda cls, *, settings, sentiment_service: (
                 analysis_keyphrase_service.AnalysisKeyphraseService(
-                    extractor=_FakeKeywordExtractor(extractor_map),
                     nlp=_FakeNlp(lemma_map),
                     sentiment_service=authoritative_service,
                     top_k=settings.analysis_pipeline_keyphrase_top_k,
@@ -185,17 +125,59 @@ def _patch_keyphrase_service(
             )
         ),
     )
+    monkeypatch.setattr(
+        analysis_keyphrase_service.AnalysisKeyphraseService,
+        '_extract_candidates',
+        lambda self, text: tuple(
+            analysis_keyphrase_service._Candidate(
+                keyphrase_text=keyphrase_text,
+                normalized_keyphrase=self.normalize_for_frequency(keyphrase_text),
+                score=0,
+                order=order,
+            )
+            for order, (keyphrase_text, _weight) in enumerate(extractor_map[text])
+            if self.normalize_for_frequency(keyphrase_text)
+            and not analysis_keyphrase_service.is_domain_generic_keyphrase(
+                self.normalize_for_frequency(keyphrase_text)
+            )
+        ),
+    )
+
+
+async def _load_run_keyphrases(
+    db_session: AsyncSession,
+    *,
+    run_id: int,
+) -> list[EvaluationAnalysisKeyphrase]:
+    return list(
+        (
+            await db_session.execute(
+                select(EvaluationAnalysisKeyphrase)
+                .join(
+                    EvaluationAnalysisQualitativeResponse,
+                    EvaluationAnalysisQualitativeResponse.id
+                    == EvaluationAnalysisKeyphrase.qualitative_response_id,
+                )
+                .where(EvaluationAnalysisQualitativeResponse.run_id == run_id)
+                .order_by(
+                    EvaluationAnalysisKeyphrase.qualitative_response_id,
+                    EvaluationAnalysisKeyphrase.keyphrase_index,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
 
 
 @pytest.mark.asyncio
-async def test_keyphrase_ingestion_persists_inheritance_independent_analysis_and_multiword_gemini(
+async def test_keyphrase_ingestion_inherits_parent_sentiment_and_filters_generic_terms(
     db_session: AsyncSession,
     university_factory,
     user_factory,
     monkeypatch,
 ) -> None:
     patched_settings = _analysis_test_settings(
-        analysis_pipeline_gemini_enabled=True,
         analysis_pipeline_primary_confidence_threshold=0.55,
     )
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
@@ -229,61 +211,11 @@ async def test_keyphrase_ingestion_persists_inheritance_independent_analysis_and
                 },
             ),
         ),
-        'active listening': _PreparedPrimaryCase(
-            prepared_text='active listening',
-            inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='positive',
-                primary_confidence_score=0.8,
-                primary_sentiment_distribution={
-                    'positive': 0.8,
-                    'neutral': 0.15,
-                    'negative': 0.05,
-                },
-            ),
-        ),
-        'malasakit support': _PreparedPrimaryCase(
-            prepared_text='malasakit support',
-            inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='positive',
-                primary_confidence_score=0.41,
-                primary_sentiment_distribution={
-                    'positive': 0.41,
-                    'neutral': 0.34,
-                    'negative': 0.25,
-                },
-            ),
-        ),
-        'steady planning': _PreparedPrimaryCase(
-            prepared_text='steady planning',
-            inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='neutral',
-                primary_confidence_score=0.76,
-                primary_sentiment_distribution={
-                    'positive': 0.18,
-                    'neutral': 0.76,
-                    'negative': 0.06,
-                },
-            ),
-        ),
     }
     fake_authoritative_service = _patch_authoritative_sentiment_service(
         monkeypatch,
         primary_cases=primary_cases,
-        gemini_cases={
-            'malasakit support': _GeminiCase(
-                result=GeminiSentimentInferenceResult(
-                    sentiment_label='neutral',
-                    confidence_score=0.7,
-                    sentiment_distribution={
-                        'positive': 0.15,
-                        'neutral': 0.7,
-                        'negative': 0.15,
-                    },
-                )
-            )
-        },
         threshold=patched_settings.analysis_pipeline_primary_confidence_threshold,
-        gemini_enabled=patched_settings.analysis_pipeline_gemini_enabled,
     )
     _patch_keyphrase_service(
         monkeypatch,
@@ -294,7 +226,11 @@ async def test_keyphrase_ingestion_persists_inheritance_independent_analysis_and
                 ('active listening', 0.82),
                 ('malasakit support', 0.77),
             ],
-            department_text: [('department', 0.91), ('clarity', 0.88), ('steady planning', 0.8)],
+            department_text: [
+                ('department', 0.91),
+                ('clarity', 0.88),
+                ('steady planning', 0.8),
+            ],
         },
         lemma_map={
             'faculty': [_FakeToken(text='faculty', lemma_='faculty')],
@@ -325,99 +261,35 @@ async def test_keyphrase_ingestion_persists_inheritance_independent_analysis_and
     )
     run = await _run_period_analysis(db_session, period=seeded.period)
 
-    qualitative_rows = (
-        (
-            await db_session.execute(
-                select(EvaluationAnalysisQualitativeResponse)
-                .where(EvaluationAnalysisQualitativeResponse.run_id == run.id)
-                .order_by(EvaluationAnalysisQualitativeResponse.submission_item_id)
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(qualitative_rows) == 2
-    response_id_by_text = {row.raw_text: row.id for row in qualitative_rows}
-
-    keyphrase_rows = (
-        (
-            await db_session.execute(
-                select(EvaluationAnalysisKeyphrase)
-                .where(
-                    EvaluationAnalysisKeyphrase.qualitative_response_id.in_(
-                        tuple(response_id_by_text.values())
-                    )
-                )
-                .order_by(
-                    EvaluationAnalysisKeyphrase.qualitative_response_id,
-                    EvaluationAnalysisKeyphrase.keyphrase_index,
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
-    assert len(keyphrase_rows) == 5
-
-    rows_by_response: dict[int, list[EvaluationAnalysisKeyphrase]] = {}
-    for row in keyphrase_rows:
-        rows_by_response.setdefault(row.qualitative_response_id, []).append(row)
-
-    student_keyphrases = rows_by_response[response_id_by_text[student_text]]
-    assert [row.keyphrase_text for row in student_keyphrases] == [
+    rows = await _load_run_keyphrases(db_session, run_id=int(run.id))
+    assert [row.keyphrase_text for row in rows] == [
         'clarity',
         'active listening',
         'malasakit support',
-    ]
-    assert student_keyphrases[0].sentiment_source is AnalysisKeyphraseSentimentSource.INHERITED
-    assert student_keyphrases[0].sentiment_label is AnalysisSentimentLabel.POSITIVE
-    assert student_keyphrases[0].analysis_source is None
-    assert student_keyphrases[0].confidence_score is None
-    assert student_keyphrases[0].normalized_keyphrase == 'clarity'
-    assert student_keyphrases[1].sentiment_source is AnalysisKeyphraseSentimentSource.ANALYZED
-    assert student_keyphrases[1].sentiment_label is AnalysisSentimentLabel.POSITIVE
-    assert student_keyphrases[1].analysis_source is AnalysisSource.PRIMARY
-    _assert_decimal(student_keyphrases[1].confidence_score, '0.8000')
-    assert student_keyphrases[1].normalized_keyphrase == 'active listen'
-    assert student_keyphrases[2].sentiment_source is AnalysisKeyphraseSentimentSource.ANALYZED
-    assert student_keyphrases[2].sentiment_label is AnalysisSentimentLabel.NEUTRAL
-    assert student_keyphrases[2].analysis_source is AnalysisSource.GEMINI
-    assert student_keyphrases[2].low_confidence is False
-    _assert_decimal(student_keyphrases[2].confidence_score, '0.7000')
-    assert student_keyphrases[2].normalized_keyphrase == 'malasakit support'
-
-    department_keyphrases = rows_by_response[response_id_by_text[department_text]]
-    assert [row.keyphrase_text for row in department_keyphrases] == ['clarity', 'steady planning']
-    assert department_keyphrases[0].sentiment_source is AnalysisKeyphraseSentimentSource.INHERITED
-    assert department_keyphrases[0].sentiment_label is AnalysisSentimentLabel.NEUTRAL
-    assert department_keyphrases[0].analysis_source is None
-    assert department_keyphrases[1].sentiment_source is AnalysisKeyphraseSentimentSource.ANALYZED
-    assert department_keyphrases[1].sentiment_label is AnalysisSentimentLabel.NEUTRAL
-    assert department_keyphrases[1].analysis_source is AnalysisSource.PRIMARY
-    _assert_decimal(department_keyphrases[1].confidence_score, '0.7600')
-    assert department_keyphrases[1].normalized_keyphrase == 'steady plan'
-    assert 'faculty' not in [row.keyphrase_text for row in keyphrase_rows]
-    assert 'department' not in [row.keyphrase_text for row in keyphrase_rows]
-
-    assert [call['text'] for call in fake_authoritative_service.calls] == [
-        student_text,
-        'active listening',
-        'malasakit support',
-        department_text,
+        'clarity',
         'steady planning',
     ]
-    assert 'clarity' not in [call['text'] for call in fake_authoritative_service.calls]
+    assert all(row.sentiment_source is AnalysisKeyphraseSentimentSource.INHERITED for row in rows)
+    assert all(row.analysis_source is None for row in rows)
+    assert all(row.confidence_score is None for row in rows)
+    assert all(row.low_confidence is False for row in rows)
+    assert [row.sentiment_label for row in rows[:3]] == [AnalysisSentimentLabel.POSITIVE] * 3
+    assert [row.sentiment_label for row in rows[3:]] == [AnalysisSentimentLabel.NEUTRAL] * 2
+    assert rows[2].normalized_keyphrase == 'malasakit support'
+    assert [call['text'] for call in fake_authoritative_service.calls] == [
+        student_text,
+        department_text,
+    ]
 
 
 @pytest.mark.asyncio
-async def test_multiword_keyphrase_uses_primary_fallback_when_gemini_fails(
+async def test_low_confidence_primary_parent_keeps_keyphrases_inherited_without_fallback_fields(
     db_session: AsyncSession,
     university_factory,
     user_factory,
     monkeypatch,
 ) -> None:
     patched_settings = _analysis_test_settings(
-        analysis_pipeline_gemini_enabled=True,
         analysis_pipeline_primary_confidence_threshold=0.55,
     )
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
@@ -430,12 +302,12 @@ async def test_multiword_keyphrase_uses_primary_fallback_when_gemini_fails(
         student_text: _PreparedPrimaryCase(
             prepared_text=student_text,
             inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='positive',
-                primary_confidence_score=0.91,
+                primary_sentiment_label='negative',
+                primary_confidence_score=0.42,
                 primary_sentiment_distribution={
-                    'positive': 0.91,
-                    'neutral': 0.06,
-                    'negative': 0.03,
+                    'positive': 0.18,
+                    'neutral': 0.4,
+                    'negative': 0.42,
                 },
             ),
         ),
@@ -451,49 +323,11 @@ async def test_multiword_keyphrase_uses_primary_fallback_when_gemini_fails(
                 },
             ),
         ),
-        'active listening': _PreparedPrimaryCase(
-            prepared_text='active listening',
-            inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='positive',
-                primary_confidence_score=0.8,
-                primary_sentiment_distribution={
-                    'positive': 0.8,
-                    'neutral': 0.15,
-                    'negative': 0.05,
-                },
-            ),
-        ),
-        'malasakit support': _PreparedPrimaryCase(
-            prepared_text='malasakit support',
-            inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='negative',
-                primary_confidence_score=0.42,
-                primary_sentiment_distribution={
-                    'positive': 0.18,
-                    'neutral': 0.4,
-                    'negative': 0.42,
-                },
-            ),
-        ),
-        'steady planning': _PreparedPrimaryCase(
-            prepared_text='steady planning',
-            inference=analysis_sentiment_service.PrimarySentimentInferenceResult(
-                primary_sentiment_label='neutral',
-                primary_confidence_score=0.76,
-                primary_sentiment_distribution={
-                    'positive': 0.18,
-                    'neutral': 0.76,
-                    'negative': 0.06,
-                },
-            ),
-        ),
     }
     fake_authoritative_service = _patch_authoritative_sentiment_service(
         monkeypatch,
         primary_cases=primary_cases,
-        gemini_cases={'malasakit support': _GeminiCase(error=RuntimeError('boom'))},
         threshold=patched_settings.analysis_pipeline_primary_confidence_threshold,
-        gemini_enabled=patched_settings.analysis_pipeline_gemini_enabled,
     )
     _patch_keyphrase_service(
         monkeypatch,
@@ -532,31 +366,36 @@ async def test_multiword_keyphrase_uses_primary_fallback_when_gemini_fails(
     )
     run = await _run_period_analysis(db_session, period=seeded.period)
 
-    parent_rows = (
-        (
-            await db_session.execute(
-                select(EvaluationAnalysisQualitativeResponse)
-                .where(EvaluationAnalysisQualitativeResponse.run_id == run.id)
-                .order_by(EvaluationAnalysisQualitativeResponse.submission_item_id)
-            )
+    student_parent = await db_session.scalar(
+        select(EvaluationAnalysisQualitativeResponse).where(
+            EvaluationAnalysisQualitativeResponse.run_id == run.id,
+            EvaluationAnalysisQualitativeResponse.raw_text == student_text,
         )
-        .scalars()
-        .all()
     )
-    student_parent = next(row for row in parent_rows if row.raw_text == student_text)
+    assert student_parent is not None
     assert student_parent.analysis_source is AnalysisSource.PRIMARY
-    assert student_parent.low_confidence is False
+    assert student_parent.low_confidence is True
 
-    fallback_row = await db_session.scalar(
-        select(EvaluationAnalysisKeyphrase).where(
-            EvaluationAnalysisKeyphrase.qualitative_response_id == student_parent.id,
+    inherited_row = await db_session.scalar(
+        select(EvaluationAnalysisKeyphrase)
+        .join(
+            EvaluationAnalysisQualitativeResponse,
+            EvaluationAnalysisQualitativeResponse.id
+            == EvaluationAnalysisKeyphrase.qualitative_response_id,
+        )
+        .where(
+            EvaluationAnalysisQualitativeResponse.run_id == run.id,
             EvaluationAnalysisKeyphrase.keyphrase_text == 'malasakit support',
         )
     )
-    assert fallback_row is not None
-    assert fallback_row.sentiment_source is AnalysisKeyphraseSentimentSource.ANALYZED
-    assert fallback_row.sentiment_label is AnalysisSentimentLabel.NEGATIVE
-    assert fallback_row.analysis_source is AnalysisSource.PRIMARY_FALLBACK
-    assert fallback_row.low_confidence is True
-    _assert_decimal(fallback_row.confidence_score, '0.4200')
-    assert fallback_row.normalized_keyphrase == 'malasakit support'
+    assert inherited_row is not None
+    assert inherited_row.sentiment_source is AnalysisKeyphraseSentimentSource.INHERITED
+    assert inherited_row.sentiment_label is AnalysisSentimentLabel.NEGATIVE
+    assert inherited_row.analysis_source is None
+    assert inherited_row.confidence_score is None
+    assert inherited_row.low_confidence is False
+    assert inherited_row.normalized_keyphrase == 'malasakit support'
+    assert [call['text'] for call in fake_authoritative_service.calls] == [
+        student_text,
+        department_text,
+    ]

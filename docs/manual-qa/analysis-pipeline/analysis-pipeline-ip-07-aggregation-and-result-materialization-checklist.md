@@ -13,7 +13,6 @@ Manual QA was not executed directly in this session. The steps below are the exa
 - On a fresh Docker stack, do not run the seed or verifier until `alembic current` reports the head revision. A partially migrated database can fail with missing-column errors that are environmental, not IP-7 regressions.
 - Use the shared seeded QA flow in [docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md](/home/hunterkart/coding-projects/lockin-proficiency-faculty-evaluation/docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md).
 - Set `analysis_pipeline_enabled=true`.
-- For deterministic `low_confidence_response_count` expectations in this checklist, run with `analysis_pipeline_gemini_enabled=false`.
 
 ## Automated Evidence Already Recorded
 
@@ -21,7 +20,7 @@ Manual QA was not executed directly in this session. The steps below are the exa
 - `apps/backend/.venv/bin/pytest apps/backend/tests/unit/test_analysis_models.py apps/backend/tests/integration/test_evaluation_analysis_ingestion.py apps/backend/tests/integration/test_evaluation_analysis_aggregation.py apps/backend/tests/integration/test_evaluation_analysis_runs.py apps/backend/tests/integration/test_analysis_pipeline_qa.py -q` passed (`25 passed`).
 - `REDIS_URL=memory:// apps/backend/.venv/bin/python -m pytest -q apps/backend/tests` passed (`552 passed`).
 - `apps/backend/.venv/bin/ruff check apps/backend/app/models/evaluations_analysis.py apps/backend/app/services/evaluations/analysis_ingestion.py apps/backend/app/services/evaluations/analysis_aggregation.py apps/backend/app/services/evaluations/analysis_runs.py apps/backend/app/services/evaluations/analysis_manual_qa.py apps/backend/app/jobs/evaluation_analysis.py apps/backend/tests/unit/test_analysis_models.py apps/backend/tests/integration/test_evaluation_analysis_ingestion.py apps/backend/tests/integration/test_evaluation_analysis_aggregation.py apps/backend/tests/integration/test_evaluation_analysis_runs.py apps/backend/tests/integration/test_analysis_pipeline_qa.py apps/backend/alembic/versions/0037_analysis_subject_quantitative_intermediates.py` passed.
-- Docker-backed seeded QA passed after `alembic upgrade head`, first-run verification (`shared run_id=1 analysis=completed`, `separate run_id=2 analysis=completed`), and replay-safe rerun (`analysis=noop` for both periods) with `ANALYSIS_PIPELINE_GEMINI_ENABLED=false`.
+- Docker-backed seeded QA passed after `alembic upgrade head`, first-run verification (`shared run_id=1 analysis=completed`, `separate run_id=2 analysis=completed`), and replay-safe rerun (`analysis=noop` for both periods).
 
 ## Manual QA Steps
 
@@ -49,8 +48,8 @@ Expected result:
 
 ```bash
 cd apps/backend
-ANALYSIS_PIPELINE_ENABLED=true ANALYSIS_PIPELINE_GEMINI_ENABLED=false ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
-ANALYSIS_PIPELINE_ENABLED=true ANALYSIS_PIPELINE_GEMINI_ENABLED=false ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
+ANALYSIS_PIPELINE_ENABLED=true ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
+ANALYSIS_PIPELINE_ENABLED=true ./.venv/bin/python scripts/run_analysis_pipeline_qa.py
 ```
 
 Expected result:

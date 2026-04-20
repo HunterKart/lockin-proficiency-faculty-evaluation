@@ -69,10 +69,17 @@ function SelectField({
       <Select value={value} onValueChange={onValueChange} disabled={disabled}>
         <SelectTrigger
           id={resolvedId}
+          disabled={disabled}
+          aria-disabled={disabled ? true : undefined}
+          data-disabled={disabled ? '' : undefined}
           aria-invalid={ariaInvalid ? true : undefined}
           aria-labelledby={label ? labelId : undefined}
           aria-label={label ? undefined : resolvedPlaceholder}
-          className={cn('w-full', triggerClassName)}
+          className={cn(
+            'w-full',
+            disabled && 'pointer-events-none cursor-not-allowed opacity-50',
+            triggerClassName,
+          )}
         >
           <SelectValue placeholder={resolvedPlaceholder} />
         </SelectTrigger>

@@ -8,6 +8,7 @@ from app.api.v1.endpoints import (
     evaluations,
     evaluations_analysis,
     evaluations_analysis_results,
+    faculty_directory,
     geo,
     health,
     me_evaluations,
@@ -16,6 +17,7 @@ from app.api.v1.endpoints import (
     public_manual_signup,
     public_university_admin_invitations,
     public_university_registration,
+    reports,
     super_admin_dashboard,
     super_admin_notifications,
     super_admin_registration_requests,
@@ -40,6 +42,8 @@ api_router.include_router(academic.router)
 api_router.include_router(evaluations.router)
 api_router.include_router(evaluations_analysis.router)
 api_router.include_router(evaluations_analysis_results.router)
+api_router.include_router(faculty_directory.router)
+api_router.include_router(reports.router)
 api_router.include_router(me_evaluations.router)
 api_router.include_router(notifications.router)
 api_router.include_router(users.router)

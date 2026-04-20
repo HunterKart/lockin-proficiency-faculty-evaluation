@@ -3,9 +3,11 @@
 ## Overview
 
 Evaluation Results is the results-oriented evaluation module used to inspect finalized
-analysis output for a selected academic term and assessment period. Dashboard remains
-the high-level overview surface; Evaluation Results is the faculty-level browsing and
-detail drilldown companion.
+analysis output for one selected analysis timeframe. A timeframe always includes an
+academic year and may also include a term and assessment period. Dashboard remains
+the high-level overview surface for live periods; Evaluation Results is the
+faculty-level browsing and detail drilldown companion across both live and historical
+analysis runs.
 
 This module depends on the Analysis Pipeline for normalized scores, criterion
 aggregates, sentiment labels, and keyword output. It should reuse the finalized
@@ -34,7 +36,7 @@ here as well.
 
 Screen 1:
 
-- role-scoped results table for the selected term and assessment period
+- role-scoped results table for the selected timeframe
 - one row per relevant result target for the active role and scope
 - table-first navigation into a detailed faculty context
 
@@ -48,7 +50,7 @@ Screen 2:
 Navigation flow:
 
 - user lands on Screen 1 with canonical filters already applied
-- selecting a target row navigates to Screen 2 for that faculty member and term
+- selecting a target row navigates to Screen 2 for that faculty member and timeframe
   context
 - returning to Screen 1 should preserve the active filters and selection context
 
@@ -75,11 +77,11 @@ Screen 1:
 
 Screen 2:
 
-- the header area does not repeat academic year, semester, or assessment period;
-  that context lives in the Academic Term KPI card
+- the header area does not repeat academic year, term, or assessment period; that
+  context lives in the Academic Term KPI card
 - the Academic Term, Total Participants, and Overall Evaluation Score KPI cards
-  use a balanced three-card grid; the Academic Term line renders semester and
-  assessment period inline as one label
+  use a balanced three-card grid; the Academic Term line renders the available
+  timeframe fragments inline as one label
 - comparison rows do not render redundant explicit score tiles beside the chart
 - university-scope comparison charts support horizontal scrolling for large
   department sets
@@ -154,10 +156,10 @@ Screen 3:
 
 Reused from Dashboard:
 
-- Current Period vs Select Period mode
+- Current Period vs Select Period mode for live-period entry
 - Academic Year selector
-- Semester selector
-- Assessment Period selector
+- optional Semester selector
+- optional Assessment Period selector
 - role-scoped scope selector where applicable
 
 Likely module-specific additions:
@@ -172,7 +174,7 @@ The Dashboard module is the canonical source of truth for:
 - empty states
 - retained-data refetch behavior
 - role-based control visibility
-- period-label normalization
+- timeframe-label normalization
 
 ## Data Sources & API Dependencies
 
@@ -180,6 +182,7 @@ Primary dependencies:
 
 - shared analysis result contract family already used by Dashboard
 - result list and detail payloads needed for faculty-level drilldown
+- timeframe-aware result selectors keyed by `timeframe_id`
 - Analysis Pipeline outputs:
   - normalized overall score
   - criterion averages

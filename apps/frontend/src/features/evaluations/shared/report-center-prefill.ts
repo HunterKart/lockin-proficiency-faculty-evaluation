@@ -15,6 +15,23 @@ export type ReportCenterPrefill = {
 
 type ReportCenterSearchInput = string | URLSearchParams | Record<string, unknown>
 
+export const REPORT_CENTER_ENTRY_SEARCH_KEYS = [
+  'report_context_token',
+  'report_prefill',
+  'report_type',
+  'report_scope',
+  'report_academic_year',
+  'report_semester',
+  'report_period',
+  'report_source',
+  'report_subject',
+  'report_department_id',
+  'report_department_name',
+  'report_faculty_id',
+  'report_faculty_name',
+  'report_origin',
+] as const
+
 const VALID_SEMESTER_VALUES = new Set([
   'all-semester',
   'first-semester',
@@ -24,7 +41,10 @@ const VALID_SEMESTER_VALUES = new Set([
 const VALID_PERIOD_VALUES = new Set(['all-period', 'midterm', 'final'])
 
 export function toReportCenterAcademicYear(academicYear: string): string {
-  return academicYear.trim().replace(/\s*-\s*/g, '-')
+  return academicYear
+    .trim()
+    .replace(/^a\.?\s*y\.?\s*/i, '')
+    .replace(/\s*-\s*/g, '-')
 }
 
 export function toReportCenterSemester(semester: string): string {

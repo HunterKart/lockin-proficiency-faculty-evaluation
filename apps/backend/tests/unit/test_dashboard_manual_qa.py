@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from app.models.evaluations import IntendedEvaluator, QuestionType
 from app.services.evaluations.dashboard_manual_qa import (
+    _displayable_period_records,
     _likert_values_for_task,
     _open_ended_text_for_task,
 )
@@ -109,3 +110,30 @@ def test_open_ended_text_department_head_mid_branch_uses_mixed_language() -> Non
 
     assert 'workable for the department' in department_head_text
     assert 'more consistent during busier weeks' in department_head_text
+
+
+def test_displayable_period_records_ignores_periodless_and_incomplete_rows() -> None:
+    records = [
+        SimpleNamespace(period=None),
+        SimpleNamespace(
+            period=SimpleNamespace(
+                period_id=7,
+                school_year_label='AY 2025 - 2026',
+                semester='1st Semester',
+                assessment_period_label=None,
+            )
+        ),
+        SimpleNamespace(
+            period=SimpleNamespace(
+                period_id=8,
+                school_year_label='AY 2025 - 2026',
+                semester='1st Semester',
+                assessment_period_label='Midterm',
+            )
+        ),
+    ]
+
+    displayable = _displayable_period_records(records=records)
+
+    assert len(displayable) == 1
+    assert displayable[0].period.period_id == 8

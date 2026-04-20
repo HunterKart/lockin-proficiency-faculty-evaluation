@@ -242,4 +242,8 @@ def get_registration_email_sender() -> RegistrationEmailSender:
     return RegistrationEmailSender()
 
 
-__all__ = ['MailSenderUnavailableError', 'RegistrationEmailSender', 'get_registration_email_sender']
+__all__ = [
+    'MailSenderUnavailableError',
+    'RegistrationEmailSender',
+    'get_registration_email_sender',
+]

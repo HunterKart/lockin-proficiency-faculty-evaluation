@@ -8,27 +8,27 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 
 ## Overall UX goals & principles
 
--   **Target user personas:** The system is designed for five distinct roles, each with unique needs:
-    -   **Students:** The primary evaluators, who need a simple, clear, and efficient way to provide feedback.
-    -   **Faculty:** The evaluatees, who need to easily understand their performance data through clear visualizations and access AI-driven suggestions for growth.
-    -   **Department Heads:** Serving as both evaluators and managers, they require views of their own performance, individual faculty results, and aggregated department-level data.
-    -   **Admins (e.g., CADS, Research Office):** The operational managers who need to create and manage evaluation forms and periods, review flagged submissions, and view results at all levels. Crucially, they are also responsible for the initial and historical data onboarding of the university's academic structure, users, and past evaluation records via bulk import tools.
-    -   **Super Admins:** The platform-level administrators responsible for onboarding new universities and managing system-wide user accounts.
--   **Usability goals**:
-    -   **Clarity:** The interface must present complex evaluation data in a simple, digestible manner, avoiding the cluttered, table-heavy feel of traditional portals.
-    -   **Efficiency:** Users should be able to complete their core tasks (submitting evaluations, viewing results, managing forms) with minimal friction.
-    -   **Trust:** The design must feel professional and secure, encouraging users to trust the data and the insights provided.
--   **Design principles**:
-    1.  **Clarity Over Cleverness:** Prioritize clear communication and intuitive navigation. The user should always know where they are and what they're looking at.
-        -   **_Developer Note:_** _This will be achieved by strictly using the components provided by 'shadcn/ui'. A custom, one-off component should only be created if a superior and strict need arises that cannot be met by the existing library. Otherwise, adherence to the 'shadcn/ui' primitives is mandatory to ensure clarity and maintainability._
-    2.  **Data-First Dashboards:** Each user's journey begins with a dashboard that immediately surfaces the most relevant information and actions for their role.
-        -   **_Developer Note:_** _Dashboards will be powered by 'TanStack Query' for robust data fetching, caching, and background polling. All visualizations, including bar charts, line charts, and performance trends, will be implemented using 'ECharts' and 'echarts-wordcloud' to maintain a single, consistent charting library._
-    3.  **Progressive Disclosure:** Show only what's needed for the current task. More advanced options or detailed data can be revealed upon user request.
-        -   **_Developer Note:_** _Implement this using 'shadcn/ui' components like 'Accordion', 'Dialog', and 'Sheet' and more to keep the initial UI clean and reveal complexity only when the user explicitly asks for it._
-    4.  **Enforced Consistency:** Programmatically enforce a consistent visual language, component library, and interaction patterns (like sidebar navigation and card-based layouts) throughout the application to ensure a predictable user experience.
-        -   **_Developer Note:_** _Consistency will be enforced. All styling will use Tailwind CSS utility classes. All core UI elements (buttons, forms, cards, etc.) will be derived from 'shadcn/ui' primitives. When customization is needed, extend via composition (wrappers/variants) rather than forking library components._
-    5.  **Reusable via Composition:** Favor role-agnostic primitives that can be composed into role-specific experiences without duplication.
-        -   **_Developer Note:_** _Extract headless hooks and composition-friendly components (CVA/variants) and pass role capabilities/config via props. Avoid separate Student/Head/Admin versions of the same component when the underlying concept is identical._
+- **Target user personas:** The system is designed for five distinct roles, each with unique needs:
+  - **Students:** The primary evaluators, who need a simple, clear, and efficient way to provide feedback.
+  - **Faculty:** The evaluatees, who need to easily understand their performance data through clear visualizations and access AI-driven suggestions for growth.
+  - **Department Heads:** Serving as both evaluators and managers, they require views of their own performance, individual faculty results, and aggregated department-level data.
+  - **Admins (e.g., CADS, Research Office):** The operational managers who need to create and manage evaluation forms and periods, review flagged submissions, and view results at all levels. Crucially, they are also responsible for the initial and historical data onboarding of the university's academic structure, users, and past evaluation records via bulk import tools.
+  - **Super Admins:** The platform-level administrators responsible for onboarding new universities and managing system-wide user accounts.
+- **Usability goals**:
+  - **Clarity:** The interface must present complex evaluation data in a simple, digestible manner, avoiding the cluttered, table-heavy feel of traditional portals.
+  - **Efficiency:** Users should be able to complete their core tasks (submitting evaluations, viewing results, managing forms) with minimal friction.
+  - **Trust:** The design must feel professional and secure, encouraging users to trust the data and the insights provided.
+- **Design principles**:
+  1.  **Clarity Over Cleverness:** Prioritize clear communication and intuitive navigation. The user should always know where they are and what they're looking at.
+      - **_Developer Note:_** _This will be achieved by strictly using the components provided by 'shadcn/ui'. A custom, one-off component should only be created if a superior and strict need arises that cannot be met by the existing library. Otherwise, adherence to the 'shadcn/ui' primitives is mandatory to ensure clarity and maintainability._
+  2.  **Data-First Dashboards:** Each user's journey begins with a dashboard that immediately surfaces the most relevant information and actions for their role.
+      - **_Developer Note:_** _Dashboards will be powered by 'TanStack Query' for robust data fetching, caching, and background polling. All visualizations, including bar charts, line charts, and performance trends, will be implemented using 'ECharts' and 'echarts-wordcloud' to maintain a single, consistent charting library._
+  3.  **Progressive Disclosure:** Show only what's needed for the current task. More advanced options or detailed data can be revealed upon user request.
+      - **_Developer Note:_** _Implement this using 'shadcn/ui' components like 'Accordion', 'Dialog', and 'Sheet' and more to keep the initial UI clean and reveal complexity only when the user explicitly asks for it._
+  4.  **Enforced Consistency:** Programmatically enforce a consistent visual language, component library, and interaction patterns (like sidebar navigation and card-based layouts) throughout the application to ensure a predictable user experience.
+      - **_Developer Note:_** _Consistency will be enforced. All styling will use Tailwind CSS utility classes. All core UI elements (buttons, forms, cards, etc.) will be derived from 'shadcn/ui' primitives. When customization is needed, extend via composition (wrappers/variants) rather than forking library components._
+  5.  **Reusable via Composition:** Favor role-agnostic primitives that can be composed into role-specific experiences without duplication.
+      - **_Developer Note:_** _Extract headless hooks and composition-friendly components (CVA/variants) and pass role capabilities/config via props. Avoid separate Student/Head/Admin versions of the same component when the underlying concept is identical._
 
 ## Agent-facing UI guardrails
 
@@ -137,6 +137,9 @@ The interface must feel clean, trustworthy, and represent a significant upgrade 
 - Use a default page size of **5 rows** unless a screen has a justified override.
 - Include a shared page-size selector and page summary on every paginated table or matrix.
 - When `TablePagination` is present, do not add a second footer-level range summary or extra pagination controls beside it.
+- When a paginated table or matrix has zero visible rows, hide `TablePagination` and its footer shell entirely; do not leave behind an empty divider, padded footer strip, or placeholder pagination summary.
+- Page-level paginated tables and matrices must keep a stable body footprint that matches the current page size. Empty, error, loading, and short-result states should reserve the same canvas as a normal page instead of collapsing or jumping in height.
+- Use the shared page-table helper in `apps/frontend/src/components/common/page-table.tsx` for page-level table state rows/cards instead of screen-local `min-h-*`, `py-*`, ad hoc spacer rows, or fake blank data rows used only to pad partially filled pages.
 - Reset pagination to page 1 when query-affecting inputs change (search, filter, tab, sort, or page size).
 - Avoid relying on long-scroll lists for operational workflows with growing datasets.
 - Treat rows and stacked cards as non-interactive containers by default. Do not rely on row-click or card-click as the primary path for opening records unless a documented exception is approved first.

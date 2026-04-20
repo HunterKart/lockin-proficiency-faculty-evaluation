@@ -32,6 +32,7 @@ if TYPE_CHECKING:
         EvaluationTemplateVersion,
         TemplateQuestion,
     )
+    from app.models.major_department import MajorDepartment
     from app.models.university import University
     from app.models.user import User
 
@@ -41,10 +42,21 @@ class HistoricalEvaluationSourceKind(str, Enum):
     AUTO_ARCHIVED_SUBMISSION = 'auto_archived_submission'
 
 
-class HistoricalEvaluationEducationLevel(str, Enum):
-    BASIC_ED = 'basic_ed'
-    SENIOR_HIGH = 'senior_high'
-    COLLEGE = 'college'
+class HistoricalEvaluationImportMode(str, Enum):
+    STUDENTS_ONLY = 'students_only'
+    SEPARATE = 'separate'
+    SHARED = 'shared'
+
+
+class HistoricalEvaluationEvaluatorSource(str, Enum):
+    STUDENT = 'student'
+    DEPARTMENT_HEAD = 'department_head'
+
+
+class HistoricalTaxonomyResolutionStatus(str, Enum):
+    PROVIDED = 'provided'
+    CONFIRMED = 'confirmed'
+    UNRESOLVED = 'unresolved'
 
 
 class HistoricalEvaluationArchive(Base):
@@ -60,6 +72,11 @@ class HistoricalEvaluationArchive(Base):
             'university_id',
             'academic_year_label',
             'semester_label',
+        ),
+        UniqueConstraint(
+            'university_id',
+            'archive_fingerprint',
+            name='uq_hist_eval_archives_university_fingerprint',
         ),
         Index('ix_hist_eval_archives_source_period_id', 'source_period_id'),
     )
@@ -80,16 +97,33 @@ class HistoricalEvaluationArchive(Base):
         nullable=False,
     )
     source_label: Mapped[str] = mapped_column(String(255), nullable=False)
-    education_level: Mapped[HistoricalEvaluationEducationLevel] = mapped_column(
-        SAEnum(
-            HistoricalEvaluationEducationLevel,
-            name='historical_evaluation_education_level',
-            values_callable=lambda enum_cls: [member.value for member in enum_cls],
-        ),
-        nullable=False,
+    major_department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('major_departments.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
     )
+    major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     academic_year_label: Mapped[str] = mapped_column(String(32), nullable=False)
     semester_label: Mapped[str] = mapped_column(String(32), nullable=False)
+    group_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    import_mode: Mapped[HistoricalEvaluationImportMode | None] = mapped_column(
+        SAEnum(
+            HistoricalEvaluationImportMode,
+            name='historical_evaluation_import_mode',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=True,
+    )
+    evaluator_source: Mapped[HistoricalEvaluationEvaluatorSource | None] = mapped_column(
+        SAEnum(
+            HistoricalEvaluationEvaluatorSource,
+            name='historical_evaluation_evaluator_source',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=True,
+    )
+    archive_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
     template_id: Mapped[int] = mapped_column(
         SQLBigInt,
         ForeignKey('evaluation_templates.id', ondelete='RESTRICT'),
@@ -125,6 +159,7 @@ class HistoricalEvaluationArchive(Base):
         cascade='all, delete-orphan',
     )
     university: Mapped[University] = relationship()
+    major_department: Mapped[MajorDepartment | None] = relationship()
     template: Mapped[EvaluationTemplate] = relationship()
     template_version: Mapped[EvaluationTemplateVersion | None] = relationship()
     source_period: Mapped[EvaluationPeriod | None] = relationship()
@@ -160,6 +195,28 @@ class HistoricalEvaluationRecord(Base):
     major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
     program_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    resolved_major_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    resolved_department_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    major_department_resolution_status: Mapped[HistoricalTaxonomyResolutionStatus] = mapped_column(
+        SAEnum(
+            HistoricalTaxonomyResolutionStatus,
+            name='historical_taxonomy_resolution_status',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=HistoricalTaxonomyResolutionStatus.UNRESOLVED,
+        server_default=HistoricalTaxonomyResolutionStatus.UNRESOLVED.value,
+    )
+    department_resolution_status: Mapped[HistoricalTaxonomyResolutionStatus] = mapped_column(
+        SAEnum(
+            HistoricalTaxonomyResolutionStatus,
+            name='historical_taxonomy_resolution_status',
+            values_callable=lambda enum_cls: [member.value for member in enum_cls],
+        ),
+        nullable=False,
+        default=HistoricalTaxonomyResolutionStatus.UNRESOLVED,
+        server_default=HistoricalTaxonomyResolutionStatus.UNRESOLVED.value,
+    )
     class_section_label: Mapped[str | None] = mapped_column(String(120), nullable=True)
     active_term_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
     registered_on: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -183,6 +240,24 @@ class HistoricalEvaluationRecord(Base):
         SQLBigInt,
         ForeignKey('subject_offerings.id', ondelete='SET NULL'),
         nullable=True,
+    )
+    major_department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('major_departments.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    department_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('departments.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    program_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('programs.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
     )
     source_submission_id: Mapped[int | None] = mapped_column(
         SQLBigInt,
@@ -265,9 +340,11 @@ class HistoricalEvaluationOpenResponse(Base):
 
 __all__ = [
     'HistoricalEvaluationArchive',
-    'HistoricalEvaluationEducationLevel',
+    'HistoricalEvaluationEvaluatorSource',
+    'HistoricalEvaluationImportMode',
     'HistoricalEvaluationOpenResponse',
     'HistoricalEvaluationRecord',
     'HistoricalEvaluationSection',
     'HistoricalEvaluationSourceKind',
+    'HistoricalTaxonomyResolutionStatus',
 ]

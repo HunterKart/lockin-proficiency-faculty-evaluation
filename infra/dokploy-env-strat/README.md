@@ -18,6 +18,10 @@ currently supported deployment stack at `infra/docker-compose.dokploy.yml`.
 - `apps/backend/.env.example` documents backend runtime keys.
 - `apps/frontend/.env.example` documents frontend build-time keys.
 - This directory maps the deployment subset of those keys into Dokploy project and environment scopes.
+- Shared runtime defaults such as `DB_POOL_*` belong in `project.env.example`.
+- Environment-specific topology and secrets such as `RQ_WORKER_REDIS_URL`,
+  `DATABASE_URL`, and `SECRET_KEY` belong in the matching environment example.
+- Local-only development or test toggles do not belong here. Keep the Dokploy files limited to production or staging deployment inputs.
 
 ## Usage Rules
 
