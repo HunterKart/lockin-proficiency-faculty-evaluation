@@ -119,8 +119,9 @@ async def get_faculty_directory_detail(
     user: SessionUser,
     session: AsyncSession = Depends(get_session),  # noqa: B008
     service: FacultyDirectoryService = Depends(get_faculty_directory_service),  # noqa: B008
-    academic_year_id: int | None = Query(default=None, ge=1),
-    semester_id: int | None = Query(default=None, ge=1),
+    timeframe_id: int | None = Query(default=None, ge=1),
+    academic_year_id: int | None = Query(default=None),
+    semester_id: int | None = Query(default=None),
     period_id: int | None = Query(default=None, ge=1),
     evaluation_source: AnalysisResultEvaluatorSource = Query(  # noqa: B008
         default=AnalysisResultEvaluatorSource.COMBINED
@@ -135,6 +136,7 @@ async def get_faculty_directory_detail(
             user=user,
             role_name=role_name,
             faculty_user_id=faculty_id,
+            timeframe_id=timeframe_id,
             academic_year_id=academic_year_id,
             semester_id=semester_id,
             period_id=period_id,

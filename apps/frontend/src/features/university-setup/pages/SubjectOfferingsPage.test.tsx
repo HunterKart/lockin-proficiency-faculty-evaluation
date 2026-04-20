@@ -20,7 +20,7 @@ import {
   updateUniversitySetupSubjectOffering,
 } from '@/api/university-admin/subject-offerings'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
-import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
+import { createTestQueryClient, renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const SUBJECT_OFFERINGS_TEST_TIMEOUT_MS = 35_000
 const navigateMock = vi.fn()
@@ -402,6 +402,22 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
     expect(screen.getByText('TTHSU • 2:30 PM – 3:30 PM')).toBeInTheDocument()
   })
 
+  it('skips readiness fetch on first render and checks it when import opens', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<SubjectOfferingsPage />)
+
+    await screen.findByText('00049626')
+    expect(getUniversitySetupReadiness).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+
+    expect(getUniversitySetupReadiness).toHaveBeenCalledTimes(1)
+    expect(
+      await screen.findByRole('dialog', { name: /Import Subject Offerings/i }),
+    ).toBeInTheDocument()
+  })
+
   it('filters offerings by search term and teacher', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 
@@ -722,7 +738,21 @@ describe('SubjectOfferingsPage', { timeout: SUBJECT_OFFERINGS_TEST_TIMEOUT_MS },
       ],
     })
 
-    renderWithQueryClient(<SubjectOfferingsPage />)
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(['university-setup', 'readiness'], {
+      items: [
+        {
+          view: 'university_setup_subject_offerings',
+          title: 'Subject Offerings',
+          status: 'blocked',
+          message: 'Subject offerings need at least one subject and one active faculty user.',
+          actionLabel: 'Open prerequisites',
+          actionView: 'university_setup_subjects',
+          count: 0,
+        },
+      ],
+    })
+    renderWithQueryClient(<SubjectOfferingsPage />, queryClient)
 
     const emptyState = (await screen.findByText(/No offerings yet/i)).closest('td')
     expect(emptyState).not.toBeNull()

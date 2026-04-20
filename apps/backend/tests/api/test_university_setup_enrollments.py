@@ -18,7 +18,7 @@ from app.models.academic import (
     SubjectType,
 )
 from app.models.department import Department
-from app.models.enrollment_listing import EnrollmentListing
+from app.models.enrollment_listing import EnrollmentListing, EnrollmentTermSummaryProjection
 from app.models.major_department import MajorDepartment
 from app.models.program import Program
 from app.models.role import RoleName
@@ -26,6 +26,7 @@ from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.schemas.university_setup import (
     DepartmentUpdateRequest,
+    EnrollmentCreateRequest,
     ProgramUpdateRequest,
     SubjectOfferingUpdateRequest,
     SubjectUpdateRequest,
@@ -91,6 +92,18 @@ async def _latest_school_term_id(db_session: AsyncSession, *, university_id: int
     )
     assert term_id is not None
     return int(term_id)
+
+
+async def _load_term_summary_projection(
+    db_session: AsyncSession,
+    *,
+    school_term_id: int,
+) -> EnrollmentTermSummaryProjection | None:
+    return await db_session.scalar(
+        select(EnrollmentTermSummaryProjection).where(
+            EnrollmentTermSummaryProjection.school_term_id == school_term_id
+        )
+    )
 
 
 async def _seed_subject(
@@ -874,6 +887,201 @@ async def test_enrollment_term_detail_and_records_return_read_only_rows(
     assert len(records) == 1
     assert records[0]['studentSchoolId'] == '24010011'
     assert records[0]['courseCode'] == 'BIO105'
+
+
+@pytest.mark.asyncio
+async def test_enrollment_summary_projection_stays_in_sync_for_create_archive_and_restore(
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    university_id = int(admin_context.university.id)
+    actor_user_id = int(admin_context.user.id)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.term.sync',
+        school_id='24010021',
+        first_name='Ana',
+        last_name='Lopez',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.term.sync',
+        school_id='24010022',
+        first_name='Liza',
+        last_name='Tan',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='STAT101',
+        descriptive_title='Statistics',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    term_id = await _first_school_term_id(db_session, university_id=university_id)
+    offering = SubjectOffering(
+        university_id=university_id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=term_id,
+        modality_id=modality_id,
+        edp_code='STAT-101',
+        subject_type=SubjectType.STANDARD,
+        days='MWF',
+        start_time=None,
+        end_time=None,
+        room='RM-301',
+    )
+    db_session.add(offering)
+    await db_session.commit()
+
+    setup_service = UniversitySetupService(db_session)
+    created = await setup_service.create_enrollment(
+        university_id=university_id,
+        payload=EnrollmentCreateRequest(
+            student_id=int(student.id),
+            subject_offering_id=int(offering.id),
+        ),
+    )
+    db_session.expire_all()
+
+    summary = await _load_term_summary_projection(db_session, school_term_id=term_id)
+    assert summary is not None
+    assert summary.record_count == 1
+    assert summary.active_record_count == 1
+    assert summary.archived_record_count == 0
+
+    await setup_service.archive_enrollment(
+        university_id=university_id,
+        enrollment_id=created.id,
+        actor_user_id=actor_user_id,
+    )
+    db_session.expire_all()
+
+    archived_summary = await _load_term_summary_projection(db_session, school_term_id=term_id)
+    assert archived_summary is not None
+    assert archived_summary.record_count == 1
+    assert archived_summary.active_record_count == 0
+    assert archived_summary.archived_record_count == 1
+
+    await setup_service.restore_enrollment(
+        university_id=university_id,
+        enrollment_id=created.id,
+    )
+    db_session.expire_all()
+
+    restored_summary = await _load_term_summary_projection(db_session, school_term_id=term_id)
+    assert restored_summary is not None
+    assert restored_summary.record_count == 1
+    assert restored_summary.active_record_count == 1
+    assert restored_summary.archived_record_count == 0
+
+
+@pytest.mark.asyncio
+async def test_enrollment_summary_projection_moves_when_subject_offering_term_changes(
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    university_id = int(admin_context.university.id)
+    student = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.STUDENT,
+        username='student.term.move',
+        school_id='24010031',
+        first_name='Ria',
+        last_name='Santos',
+    )
+    faculty = await _seed_user_with_role(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+        role_name=RoleName.FACULTY,
+        username='faculty.term.move',
+        school_id='24010032',
+        first_name='Nora',
+        last_name='Diaz',
+    )
+    subject = await _seed_subject(
+        db_session,
+        university_id=university_id,
+        course_code='PHY101',
+        descriptive_title='Physics',
+    )
+    modality_id = await db_session.scalar(
+        select(Modality.id).where(Modality.name == ModalityName.FACE_TO_FACE).limit(1)
+    )
+    assert modality_id is not None
+    old_term_id = await _first_school_term_id(db_session, university_id=university_id)
+    new_term_id = await _latest_school_term_id(db_session, university_id=university_id)
+    offering = SubjectOffering(
+        university_id=university_id,
+        subject_id=subject.id,
+        faculty_id=faculty.id,
+        school_term_id=old_term_id,
+        modality_id=modality_id,
+        edp_code='PHY-101',
+        subject_type=SubjectType.STANDARD,
+        days='TTH',
+        start_time=None,
+        end_time=None,
+        room='LAB-1',
+    )
+    db_session.add(offering)
+    await db_session.commit()
+    offering_id = int(offering.id)
+    subject_id = int(subject.id)
+    faculty_id = int(faculty.id)
+
+    setup_service = UniversitySetupService(db_session)
+    await setup_service.create_enrollment(
+        university_id=university_id,
+        payload=EnrollmentCreateRequest(
+            student_id=int(student.id),
+            subject_offering_id=offering_id,
+        ),
+    )
+    db_session.expire_all()
+
+    old_summary = await _load_term_summary_projection(db_session, school_term_id=old_term_id)
+    assert old_summary is not None
+    assert old_summary.record_count == 1
+    assert await _load_term_summary_projection(db_session, school_term_id=new_term_id) is None
+
+    await setup_service.update_subject_offering(
+        university_id=university_id,
+        offering_id=offering_id,
+        payload=SubjectOfferingUpdateRequest(
+            edp_code='PHY-101',
+            subject_id=subject_id,
+            faculty_id=faculty_id,
+            school_term_id=new_term_id,
+            modality_id=int(modality_id),
+            subject_type=SubjectType.STANDARD.value,
+            days='TTH',
+            start_time='08:00',
+            end_time='09:30',
+            room='LAB-1',
+        ),
+    )
+    db_session.expire_all()
+
+    assert await _load_term_summary_projection(db_session, school_term_id=old_term_id) is None
+    moved_summary = await _load_term_summary_projection(db_session, school_term_id=new_term_id)
+    assert moved_summary is not None
+    assert moved_summary.record_count == 1
+    assert moved_summary.active_record_count == 1
 
 
 @pytest.mark.asyncio

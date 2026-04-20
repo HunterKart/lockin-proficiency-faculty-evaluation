@@ -53,6 +53,7 @@ type FacultyDirectoryRole = 'department_head' | 'university_admin'
 type ViewMode = 'directory' | 'detail'
 
 type DetailFilters = {
+  timeframeId: string
   academicYearId: string
   semesterId: string
   periodId: string
@@ -84,6 +85,7 @@ function navigateToRedirectUrl(url: string): void {
 
 function createDefaultDetailFilters(): DetailFilters {
   return {
+    timeframeId: '',
     academicYearId: '',
     semesterId: '',
     periodId: '',
@@ -94,12 +96,20 @@ function createDefaultDetailFilters(): DetailFilters {
 
 function shallowEqualFilters(left: DetailFilters, right: DetailFilters): boolean {
   return (
+    left.timeframeId === right.timeframeId &&
     left.academicYearId === right.academicYearId &&
     left.semesterId === right.semesterId &&
     left.periodId === right.periodId &&
     left.evaluationSource === right.evaluationSource &&
     left.subjectId === right.subjectId
   )
+}
+
+function getDirectoryPeriodValue(option: {
+  timeframe_id: number
+  period_id: number | null
+}): string {
+  return String(option.timeframe_id)
 }
 
 export default function FacultyDirectoryScreen({
@@ -154,6 +164,8 @@ export default function FacultyDirectoryScreen({
   })
 
   const detailQuery = useFacultyDirectoryDetail(selectedFacultyUserId, {
+    timeframe_id:
+      detailFilters.timeframeId.length > 0 ? Number(detailFilters.timeframeId) : undefined,
     academic_year_id:
       detailFilters.academicYearId.length > 0 ? Number(detailFilters.academicYearId) : undefined,
     semester_id: detailFilters.semesterId.length > 0 ? Number(detailFilters.semesterId) : undefined,
@@ -203,11 +215,24 @@ export default function FacultyDirectoryScreen({
         (nextFilters.semesterId.length === 0 ||
           String(item.semester_id) === nextFilters.semesterId),
     )
-    const periodIds = new Set(periodOptions.map((item) => String(item.period_id)))
+    const periodIds = new Set(periodOptions.map((item) => getDirectoryPeriodValue(item)))
     const fallbackPeriodId =
-      detail.default_values.period_id != null ? String(detail.default_values.period_id) : ''
+      detail.default_values.timeframe_id != null ? String(detail.default_values.timeframe_id) : ''
     if (!nextFilters.periodId || !periodIds.has(nextFilters.periodId)) {
       nextFilters.periodId = fallbackPeriodId
+    }
+    nextFilters.timeframeId = nextFilters.periodId
+
+    const validSourceValues = new Set(
+      detail.filter_options.evaluation_sources.map((source) => toAnalysisUiEvaluatorSource(source)),
+    )
+    const fallbackEvaluationSource = validSourceValues.has(
+      toAnalysisUiEvaluatorSource(detail.default_values.evaluation_source),
+    )
+      ? toAnalysisUiEvaluatorSource(detail.default_values.evaluation_source)
+      : (Array.from(validSourceValues)[0] as AnalysisResultUiEvaluatorSource | undefined)
+    if (!validSourceValues.has(nextFilters.evaluationSource) && fallbackEvaluationSource) {
+      nextFilters.evaluationSource = fallbackEvaluationSource
     }
 
     if (!isSubjectVisible(nextFilters.evaluationSource)) {
@@ -240,6 +265,7 @@ export default function FacultyDirectoryScreen({
     setDetailSectionPage(0)
   }, [
     selectedFacultyUserId,
+    detailFilters.timeframeId,
     detailFilters.academicYearId,
     detailFilters.semesterId,
     detailFilters.periodId,
@@ -270,6 +296,8 @@ export default function FacultyDirectoryScreen({
           detailFilters.academicYearId.length > 0
             ? Number(detailFilters.academicYearId)
             : undefined,
+        timeframe_id:
+          detailFilters.timeframeId.length > 0 ? Number(detailFilters.timeframeId) : undefined,
         semester_id:
           detailFilters.semesterId.length > 0 ? Number(detailFilters.semesterId) : undefined,
         period_id: detailFilters.periodId.length > 0 ? Number(detailFilters.periodId) : undefined,
@@ -529,7 +557,7 @@ export default function FacultyDirectoryScreen({
             String(item.semester_id) === detailFilters.semesterId),
       )
       .map((item) => ({
-        value: String(item.period_id),
+        value: getDirectoryPeriodValue(item),
         label: item.assessment_period_label,
       }))
     const subjectOptions: SelectFieldOption[] = [
@@ -590,6 +618,7 @@ export default function FacultyDirectoryScreen({
                 setDetailFilters((current) => ({
                   ...current,
                   academicYearId: value,
+                  timeframeId: '',
                   semesterId: '',
                   periodId: '',
                   subjectId: OVERALL_SUBJECT_VALUE,
@@ -606,6 +635,7 @@ export default function FacultyDirectoryScreen({
               onValueChange={(value) =>
                 setDetailFilters((current) => ({
                   ...current,
+                  timeframeId: '',
                   semesterId: value,
                   periodId: '',
                   subjectId: OVERALL_SUBJECT_VALUE,
@@ -622,6 +652,7 @@ export default function FacultyDirectoryScreen({
               onValueChange={(value) =>
                 setDetailFilters((current) => ({
                   ...current,
+                  timeframeId: value,
                   periodId: value,
                   subjectId: OVERALL_SUBJECT_VALUE,
                 }))

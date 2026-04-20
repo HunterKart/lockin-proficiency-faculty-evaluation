@@ -18,9 +18,10 @@ export type FacultyDirectorySemesterOption = {
 }
 
 export type FacultyDirectoryPeriodOption = {
-  period_id: number
-  academic_year_id: number
-  semester_id: number
+  timeframe_id: number
+  period_id: number | null
+  academic_year_id: number | null
+  semester_id: number | null
   academic_year_label: string
   semester_label: string
   assessment_period: string
@@ -36,6 +37,7 @@ export type FacultyDirectoryFilterOptions = {
 }
 
 export type FacultyDirectoryDefaultValues = {
+  timeframe_id: number | null
   academic_year_id: number | null
   semester_id: number | null
   period_id: number | null
@@ -57,9 +59,10 @@ export type FacultyDirectoryRatingLegendItem = {
 }
 
 export type FacultyDirectoryListPeriod = {
-  period_id: number
-  academic_year_id: number
-  semester_id: number
+  timeframe_id: number
+  period_id: number | null
+  academic_year_id: number | null
+  semester_id: number | null
   academic_year_label: string
   semester_label: string
   assessment_period: string
@@ -103,6 +106,7 @@ export type FacultyDirectoryListParams = {
 }
 
 export type FacultyDirectoryDetailParams = {
+  timeframe_id?: number
   academic_year_id?: number
   semester_id?: number
   period_id?: number
@@ -111,6 +115,7 @@ export type FacultyDirectoryDetailParams = {
 }
 
 export type FacultyDirectoryGenerateReportContextPayload = {
+  timeframe_id?: number
   academic_year_id?: number
   semester_id?: number
   period_id?: number

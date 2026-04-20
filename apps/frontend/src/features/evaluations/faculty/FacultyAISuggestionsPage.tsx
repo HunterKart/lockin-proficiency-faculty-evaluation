@@ -129,9 +129,9 @@ function buildAssessmentPeriodOptions(
   return records
     .filter((record) => !academicYear || record.period.school_year_label === academicYear)
     .filter((record) => !semester || record.period.semester === semester)
-    .filter((record) => record.period.period_id != null)
+    .filter((record) => record.period.timeframe_id != null || record.period.period_id != null)
     .map((record) => ({
-      value: String(record.period.period_id),
+      value: String(record.period.timeframe_id ?? record.period.period_id),
       label: formatShortPeriodLabel(record.period.assessment_period),
     }))
 }
@@ -303,7 +303,10 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
   const activeRecord =
     timeMode === 'current_period'
       ? latestRecord
-      : (records.find((record) => record.period.period_id === Number(specificPeriodId)) ?? null)
+      : (records.find(
+          (record) =>
+            String(record.period.timeframe_id ?? record.period.period_id) === specificPeriodId,
+        ) ?? null)
   const activePeriodId = activeRecord?.period.period_id ?? null
   const activeTimeframeId = activeRecord?.period.timeframe_id ?? null
 
@@ -348,14 +351,6 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     ],
     [templateDetailQuery.data?.subject_options],
   )
-  const evaluatorSourceOptions = useMemo<SelectFieldOption[]>(
-    () => [
-      { value: 'combined', label: 'Combined' },
-      { value: 'student', label: 'Students' },
-      { value: 'department_head', label: 'Dept. Head' },
-    ],
-    [],
-  )
   const pagination = useMemo(
     () =>
       buildPaginationState(
@@ -371,16 +366,41 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
       pageSize,
     ],
   )
-  const readinessEnabled = mode === 'generate' && activePeriodId != null
+  const readinessEnabled =
+    mode === 'generate' && (activePeriodId != null || activeTimeframeId != null)
   const readinessQuery = useFacultyAISuggestionReadiness(
     {
-      period_id: activePeriodId ?? 0,
+      period_id: activePeriodId ?? undefined,
+      timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
       subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
       evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
     },
     readinessEnabled,
   )
   const readinessResponse = readinessQuery.data ?? null
+  const evaluatorSourceOptions = useMemo<SelectFieldOption[]>(() => {
+    const availableSources =
+      readinessResponse?.evaluator_source.available ??
+      templateDetailQuery.data?.evaluator_source.available ??
+      []
+    return [
+      availableSources.includes('combined') ? { value: 'combined', label: 'Combined' } : null,
+      availableSources.includes('student') ? { value: 'student', label: 'Students' } : null,
+      availableSources.includes('department_head')
+        ? { value: 'department_head', label: 'Dept. Head' }
+        : null,
+    ].filter((option): option is SelectFieldOption => option != null)
+  }, [
+    readinessResponse?.evaluator_source.available,
+    templateDetailQuery.data?.evaluator_source.available,
+  ])
+
+  useEffect(() => {
+    const validValues = new Set(evaluatorSourceOptions.map((option) => option.value))
+    if (validValues.size > 0 && !validValues.has(evaluatorSource)) {
+      setEvaluatorSource(evaluatorSourceOptions[0]?.value as EvaluatorSourceValue)
+    }
+  }, [evaluatorSource, evaluatorSourceOptions])
 
   const updateRouteSearch = (updates: Partial<FacultyAISuggestionsRouteSearch>, replace = true) => {
     const nextSearch = normalizeRouteSearch({
@@ -432,11 +452,12 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
   async function submitGeneration(
     overrides: Partial<FacultyAISuggestionsGeneratePayload> = {},
   ): Promise<void> {
-    if (!canGenerate || activePeriodId == null) {
+    if (!canGenerate || (activePeriodId == null && activeTimeframeId == null)) {
       return
     }
     const payload: FacultyAISuggestionsGeneratePayload = {
-      period_id: activePeriodId,
+      period_id: activePeriodId ?? undefined,
+      timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
       subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
       evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
       ...overrides,

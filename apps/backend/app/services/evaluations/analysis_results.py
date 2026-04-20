@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from statistics import mean
 from typing import Literal
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import selectinload
 
 from app.models.academic import SchoolTerm, Subject, SubjectOffering
@@ -1749,7 +1749,6 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 assessment_period=assessment_period,
                 department_id=int(department_id),
                 scope_metadata=university_scope,
-                available_departments=await self._department_options(user.university_id),
                 scope_label=department_name or f'Department {department_id}',
                 include_self_available=False,
             )
@@ -1761,7 +1760,6 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             school_year_label=school_year_label,
             semester=semester,
             assessment_period=assessment_period,
-            available_departments=await self._department_options(user.university_id),
         )
 
     async def get_faculty_overview(
@@ -1854,7 +1852,6 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 semester=semester,
                 assessment_period=assessment_period,
                 department_id=int(department_id),
-                available_departments=await self._department_options(user.university_id),
             )
         return await self._build_overview_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
@@ -1864,7 +1861,6 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             school_year_label=school_year_label,
             semester=semester,
             assessment_period=assessment_period,
-            available_departments=await self._department_options(user.university_id),
         )
 
     async def get_faculty_template_detail(
@@ -1968,7 +1964,6 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 assessment_period=assessment_period,
                 department_id=int(department_id),
                 evaluator_source=evaluator_source,
-                available_departments=await self._department_options(user.university_id),
             )
         return await self._build_template_detail_for_university_scope(
             scope=UniversityScopeMetadata(university_id=user.university_id),
@@ -1979,7 +1974,6 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             semester=semester,
             assessment_period=assessment_period,
             evaluator_source=evaluator_source,
-            available_departments=await self._department_options(user.university_id),
         )
 
     async def get_faculty_open_ended_responses(
@@ -2519,8 +2513,73 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             )
 
         visible_runs = await self._list_visible_runs_for_university(university_id=university_id)
+        grouped = self._group_visible_runs(visible_runs)
+        if grouped:
+            return grouped[0]
         return self._build_selection(
-            resolved_runs=((visible_runs[0],) if visible_runs else ()),
+            resolved_runs=(),
+            school_year_label=None,
+            semester=None,
+            assessment_period=None,
+        )
+
+    async def _resolve_selection_for_scope(
+        self,
+        *,
+        university_id: int,
+        faculty_id: int | None = None,
+        department_id: int | None = None,
+        timeframe_id: int | None = None,
+        period_id: int | None = None,
+        source_kind: str | None = None,
+        school_year_label: str | None = None,
+        semester: str | None = None,
+        assessment_period: str | None = None,
+    ) -> _ResolvedResultSelection:
+        if any(
+            [
+                timeframe_id is not None,
+                period_id is not None,
+                source_kind,
+                school_year_label,
+                semester,
+                assessment_period,
+            ]
+        ):
+            return await self._resolve_selection_for_university(
+                university_id=university_id,
+                timeframe_id=timeframe_id,
+                period_id=period_id,
+                source_kind=source_kind,
+                school_year_label=school_year_label,
+                semester=semester,
+                assessment_period=assessment_period,
+            )
+
+        grouped = self._group_visible_runs(
+            await self._list_visible_runs_for_university(university_id=university_id)
+        )
+        if faculty_id is None and department_id is None:
+            if grouped:
+                return grouped[0]
+            return self._build_selection(
+                resolved_runs=(),
+                school_year_label=None,
+                semester=None,
+                assessment_period=None,
+            )
+
+        for selection in grouped:
+            if await self._selection_has_scope_data(
+                selection=selection,
+                faculty_ids=[faculty_id] if faculty_id is not None else None,
+                department_id=department_id,
+            ):
+                return selection
+        if grouped:
+            return grouped[0]
+        return self._build_selection(
+            resolved_runs=(),
             school_year_label=None,
             semester=None,
             assessment_period=None,
@@ -2563,6 +2622,49 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             await self.session.execute(
                 select(Department.id, Department.name)
                 .where(Department.university_id == university_id)
+                .order_by(Department.name.asc(), Department.id.asc())
+            )
+        ).all()
+        return [
+            AnalysisDepartmentOption(
+                department_id=int(department_id),
+                department_name=department_name,
+            )
+            for department_id, department_name in rows
+        ]
+
+    async def _available_departments_for_selection(
+        self,
+        *,
+        university_id: int,
+        selection: _ResolvedResultSelection,
+    ) -> list[AnalysisDepartmentOption]:
+        if not selection.resolved_runs:
+            return []
+
+        available_ids: set[int] = set()
+        for resolved in selection.resolved_runs:
+            if resolved.run is None:
+                continue
+            aggregation = await self._aggregate_for_source(
+                run=resolved.run,
+                evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+            )
+            for item in aggregation.department_results:
+                if item.department_id is None or item.dept_overall_score is None:
+                    continue
+                available_ids.add(int(item.department_id))
+
+        if not available_ids:
+            return []
+
+        rows = (
+            await self.session.execute(
+                select(Department.id, Department.name)
+                .where(
+                    Department.university_id == university_id,
+                    Department.id.in_(sorted(available_ids)),
+                )
                 .order_by(Department.name.asc(), Department.id.asc())
             )
         ).all()
@@ -2703,6 +2805,55 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 subject_id=subject_id,
             )
         return total
+
+    async def _selection_has_scope_data(
+        self,
+        *,
+        selection: _ResolvedResultSelection,
+        faculty_ids: list[int] | None = None,
+        department_id: int | None = None,
+    ) -> bool:
+        if not selection.resolved_runs:
+            return False
+        return (
+            await self._selection_response_count(
+                selection=selection,
+                faculty_ids=faculty_ids,
+                department_id=department_id,
+            )
+        ) > 0
+
+    async def _available_evaluator_sources_for_selection(
+        self,
+        *,
+        selection: _ResolvedResultSelection,
+        faculty_ids: list[int] | None = None,
+        department_id: int | None = None,
+        subject_id: int | None = None,
+    ) -> list[AnalysisResultEvaluatorSource]:
+        available: list[AnalysisResultEvaluatorSource] = []
+        student_count = await self._selection_response_count(
+            selection=selection,
+            faculty_ids=faculty_ids,
+            department_id=department_id,
+            evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+            subject_id=subject_id,
+        )
+        if student_count > 0:
+            available.append(AnalysisResultEvaluatorSource.STUDENT)
+
+        department_head_count = await self._selection_response_count(
+            selection=selection,
+            faculty_ids=faculty_ids,
+            department_id=department_id,
+            evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+        )
+        if department_head_count > 0:
+            available.append(AnalysisResultEvaluatorSource.DEPARTMENT_HEAD)
+
+        if len(available) <= 1:
+            return available
+        return [AnalysisResultEvaluatorSource.COMBINED, *available]
 
     def _weighted_average_map(
         self,
@@ -3278,6 +3429,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         scope: FacultyScopeMetadata | DepartmentScopeMetadata | UniversityScopeMetadata,
         period: AnalysisResultPeriodMetadata,
         evaluator_source: AnalysisResultEvaluatorSource,
+        available_evaluator_sources: list[AnalysisResultEvaluatorSource] | None = None,
         warning: AnalysisResultWarningState,
         empty_state: AnalysisResultEmptyState,
         summary: AnalysisTemplateDetailSummary,
@@ -3294,7 +3446,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         payload = dict(
             scope=scope,
             period=period,
-            evaluator_source=self._build_evaluator_source_state(evaluator_source),
+            evaluator_source=self._build_evaluator_source_state(
+                evaluator_source,
+                available=available_evaluator_sources,
+            ),
             incomplete_result_warning=warning,
             empty_state=empty_state,
             summary=summary,
@@ -3671,7 +3826,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         subject_id: int | None = None,
     ) -> int:
         if run.timeframe.source_archive_id is not None:
-            stmt = select(HistoricalEvaluationRecord.id).where(
+            stmt = select(func.count(HistoricalEvaluationRecord.id)).where(
                 HistoricalEvaluationRecord.archive_id == run.timeframe.source_archive_id,
                 HistoricalEvaluationRecord.faculty_user_id.is_not(None),
             )
@@ -3689,10 +3844,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 stmt = stmt.where(HistoricalEvaluationRecord.department_id == department_id)
             if subject_id is not None:
                 stmt = stmt.where(HistoricalEvaluationRecord.subject_id == subject_id)
-            rows = (await self.session.execute(stmt)).scalars().all()
-            return len(rows)
+            return int((await self.session.scalar(stmt)) or 0)
 
-        stmt = select(EvaluationSubmission.id).where(
+        stmt = select(func.count(EvaluationSubmission.id)).where(
             EvaluationSubmission.period_id == run.period_id
         )
         role_filter = self._submission_role_filter(evaluator_source)
@@ -3713,8 +3867,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             else:
                 stmt = stmt.where(EvaluationSubmission.subject_id == subject_id)
-        rows = (await self.session.execute(stmt)).scalars().all()
-        return len(rows)
+        return int((await self.session.scalar(stmt)) or 0)
 
     async def _faculty_ids_for_department(
         self,
@@ -4074,28 +4227,33 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         groups: dict[tuple[str, str], list[_ResolvedResultRun]] = defaultdict(list)
         group_order: list[tuple[str, str]] = []
         for resolved in visible_runs:
-            _, school_year_label, semester = _period_labels(resolved.period)
+            _, school_year_label, semester = self._resolved_timeframe_labels(resolved)
             key = (school_year_label or '', semester or '')
             if key not in groups:
                 group_order.append(key)
             groups[key].append(resolved)
 
-        _, anchor_school_year, anchor_semester = _period_labels(anchor_resolved.period)
+        _, anchor_school_year, anchor_semester = self._resolved_timeframe_labels(anchor_resolved)
         anchor_key = (anchor_school_year or '', anchor_semester or '')
         if anchor_key not in groups:
             return []
 
         anchor_index = group_order.index(anchor_key)
-        desired_assessment = (
-            anchor_resolved.period.assessment_period if anchor_resolved.period is not None else None
-        )
+        desired_assessment = self._resolved_assessment_period(anchor_resolved)
         selected_groups = group_order[anchor_index : anchor_index + 8]
         selected_candidates: list[tuple[_ResolvedResultRun, float | None]] = []
         for key in reversed(selected_groups):
-            selected = self._select_group_run(
-                resolved_runs=groups[key],
-                anchor_period_id=int(anchor_resolved.period.id),
-                desired_assessment=desired_assessment,
+            selected = (
+                self._select_group_run(
+                    resolved_runs=groups[key],
+                    anchor_period_id=int(anchor_resolved.period.id),
+                    desired_assessment=desired_assessment,
+                )
+                if anchor_resolved.period is not None
+                else self._select_group_run_for_timeframe(
+                    resolved_runs=groups[key],
+                    desired_assessment=desired_assessment,
+                )
             )
             score = await score_resolver(selected)
             selected_candidates.append((selected, score))
@@ -4103,10 +4261,17 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         has_hidden_previous = False
         hidden_group_keys = group_order[anchor_index + len(selected_groups) :]
         for key in hidden_group_keys:
-            selected = self._select_group_run(
-                resolved_runs=groups[key],
-                anchor_period_id=int(anchor_resolved.period.id),
-                desired_assessment=desired_assessment,
+            selected = (
+                self._select_group_run(
+                    resolved_runs=groups[key],
+                    anchor_period_id=int(anchor_resolved.period.id),
+                    desired_assessment=desired_assessment,
+                )
+                if anchor_resolved.period is not None
+                else self._select_group_run_for_timeframe(
+                    resolved_runs=groups[key],
+                    desired_assessment=desired_assessment,
+                )
             )
             if await score_resolver(selected) is not None:
                 has_hidden_previous = True
@@ -4239,6 +4404,26 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             reverse=True,
         )[0]
 
+    def _select_group_run_for_timeframe(
+        self,
+        *,
+        resolved_runs: list[_ResolvedResultRun],
+        desired_assessment: str | None,
+    ) -> _ResolvedResultRun:
+        if desired_assessment is not None:
+            for resolved in resolved_runs:
+                if self._resolved_assessment_period(resolved) == desired_assessment:
+                    return resolved
+        return sorted(
+            resolved_runs,
+            key=lambda item: (
+                self._assessment_period_sort_value(self._resolved_assessment_period(item)),
+                item.run.triggered_at if item.run is not None else 0,
+                int(item.run.id) if item.run is not None else 0,
+            ),
+            reverse=True,
+        )[0]
+
     async def _build_faculty_comparison_chart(
         self,
         *,
@@ -4323,8 +4508,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         faculty_id: int,
         self_available: bool | None = None,
     ) -> FacultyDashboardResponse | DepartmentDashboardResponse:
-        selection = await self._resolve_selection_for_university(
+        selection = await self._resolve_selection_for_scope(
             university_id=university_id,
+            faculty_id=faculty_id,
             period_id=period_id,
             source_kind=source_kind,
             school_year_label=school_year_label,
@@ -4636,14 +4822,20 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             if include_self_available
             else None
         )
-        selection = await self._resolve_selection_for_university(
+        selection = await self._resolve_selection_for_scope(
             university_id=user.university_id,
+            department_id=department_id,
             period_id=period_id,
             source_kind=source_kind,
             school_year_label=school_year_label,
             semester=semester,
             assessment_period=assessment_period,
         )
+        if available_departments is None:
+            available_departments = await self._available_departments_for_selection(
+                university_id=user.university_id,
+                selection=selection,
+            )
         if not selection.resolved_runs:
             return self._dashboard_response(
                 scope=scope_metadata,
@@ -4917,7 +5109,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         assessment_period: str | None = None,
         available_departments: list[AnalysisDepartmentOption] | None = None,
     ) -> UniversityDashboardResponse:
-        selection = await self._resolve_selection_for_university(
+        selection = await self._resolve_selection_for_scope(
             university_id=university_id,
             period_id=period_id,
             source_kind=source_kind,
@@ -4925,6 +5117,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             semester=semester,
             assessment_period=assessment_period,
         )
+        if available_departments is None:
+            available_departments = await self._available_departments_for_selection(
+                university_id=university_id,
+                selection=selection,
+            )
         if not selection.resolved_runs:
             return UniversityDashboardResponse(
                 scope=scope,
@@ -6539,6 +6736,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             AnalysisResultEvaluatorSource.STUDENT,
         )
         selected_subject_id = subject_id if subject_allowed else None
+        available_evaluator_sources = await self._available_evaluator_sources_for_selection(
+            selection=selection,
+            faculty_ids=[faculty_id],
+            subject_id=selected_subject_id,
+        )
         if not selection.resolved_runs:
             if self_available is None and isinstance(scope, DepartmentScopeMetadata):
                 self_available = False
@@ -6546,6 +6748,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 scope=scope,
                 period=self._build_selection_period_metadata(selection),
                 evaluator_source=evaluator_source,
+                available_evaluator_sources=available_evaluator_sources,
                 warning=self._build_selection_warning_state(selection),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
@@ -6649,6 +6852,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 scope=scope,
                 period=self._build_selection_period_metadata(selection),
                 evaluator_source=evaluator_source,
+                available_evaluator_sources=available_evaluator_sources,
                 warning=self._build_selection_warning_state(selection),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
                 summary=AnalysisTemplateDetailSummary(),
@@ -6768,6 +6972,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             scope=scope,
             period=self._build_selection_period_metadata(selection),
             evaluator_source=evaluator_source,
+            available_evaluator_sources=available_evaluator_sources,
             warning=self._build_selection_warning_state(selection),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisTemplateDetailSummary(
@@ -6818,11 +7023,21 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             semester=semester,
             assessment_period=assessment_period,
         )
+        if available_departments is None:
+            available_departments = await self._available_departments_for_selection(
+                university_id=university_id,
+                selection=selection,
+            )
+        available_evaluator_sources = await self._available_evaluator_sources_for_selection(
+            selection=selection,
+            department_id=department_id,
+        )
         if not selection.resolved_runs:
             return self._template_detail_response(
                 scope=scope,
                 period=self._build_selection_period_metadata(selection),
                 evaluator_source=evaluator_source,
+                available_evaluator_sources=available_evaluator_sources,
                 warning=self._build_selection_warning_state(selection),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
@@ -6878,6 +7093,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 scope=scope,
                 period=self._build_selection_period_metadata(selection),
                 evaluator_source=evaluator_source,
+                available_evaluator_sources=available_evaluator_sources,
                 warning=self._build_selection_warning_state(selection),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
                 summary=AnalysisTemplateDetailSummary(),
@@ -6961,6 +7177,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             scope=scope,
             period=self._build_selection_period_metadata(selection),
             evaluator_source=evaluator_source,
+            available_evaluator_sources=available_evaluator_sources,
             warning=self._build_selection_warning_state(selection),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisTemplateDetailSummary(
@@ -7004,11 +7221,20 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             semester=semester,
             assessment_period=assessment_period,
         )
+        if available_departments is None:
+            available_departments = await self._available_departments_for_selection(
+                university_id=university_id,
+                selection=selection,
+            )
+        available_evaluator_sources = await self._available_evaluator_sources_for_selection(
+            selection=selection
+        )
         if not selection.resolved_runs:
             return self._template_detail_response(
                 scope=scope,
                 period=self._build_selection_period_metadata(selection),
                 evaluator_source=evaluator_source,
+                available_evaluator_sources=available_evaluator_sources,
                 warning=self._build_selection_warning_state(selection),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
@@ -7052,6 +7278,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 scope=scope,
                 period=self._build_selection_period_metadata(selection),
                 evaluator_source=evaluator_source,
+                available_evaluator_sources=available_evaluator_sources,
                 warning=self._build_selection_warning_state(selection),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
                 summary=AnalysisTemplateDetailSummary(),
@@ -7132,6 +7359,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             scope=scope,
             period=self._build_selection_period_metadata(selection),
             evaluator_source=evaluator_source,
+            available_evaluator_sources=available_evaluator_sources,
             warning=self._build_selection_warning_state(selection),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             summary=AnalysisTemplateDetailSummary(
@@ -7631,8 +7859,18 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     def _build_evaluator_source_state(
         self,
         evaluator_source: AnalysisResultEvaluatorSource,
+        *,
+        available: list[AnalysisResultEvaluatorSource] | None = None,
     ) -> AnalysisResultEvaluatorSourceState:
-        return AnalysisResultEvaluatorSourceState(selected=evaluator_source)
+        return AnalysisResultEvaluatorSourceState(
+            selected=evaluator_source,
+            available=available
+            or [
+                AnalysisResultEvaluatorSource.COMBINED,
+                AnalysisResultEvaluatorSource.STUDENT,
+                AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+            ],
+        )
 
     def _build_warning_state(
         self,

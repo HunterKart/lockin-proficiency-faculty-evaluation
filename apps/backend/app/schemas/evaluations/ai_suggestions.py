@@ -57,13 +57,16 @@ class AISuggestionsSavedSuggestionRef(BaseModel):
 
 class DepartmentHeadAISuggestionsGenerateRequest(BaseModel):
     scope: AISuggestionScopeMode
-    period_id: int = Field(ge=1)
+    period_id: int | None = Field(default=None, ge=1)
+    timeframe_id: int | None = Field(default=None, ge=1)
     faculty_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
     confirm_regenerate: bool = False
 
     @model_validator(mode='after')
     def validate_scope_fields(self) -> DepartmentHeadAISuggestionsGenerateRequest:
+        if (self.period_id is None) == (self.timeframe_id is None):
+            raise ValueError('Exactly one of period_id or timeframe_id is required.')
         if self.scope == AISuggestionScopeMode.SELF and self.faculty_id is not None:
             raise ValueError('faculty_id is not allowed when scope is self.')
         if self.scope == AISuggestionScopeMode.FACULTY and self.faculty_id is None:
@@ -73,12 +76,15 @@ class DepartmentHeadAISuggestionsGenerateRequest(BaseModel):
 
 class DepartmentHeadAISuggestionsReadinessRequest(BaseModel):
     scope: AISuggestionScopeMode
-    period_id: int = Field(ge=1)
+    period_id: int | None = Field(default=None, ge=1)
+    timeframe_id: int | None = Field(default=None, ge=1)
     faculty_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
 
     @model_validator(mode='after')
     def validate_scope_fields(self) -> DepartmentHeadAISuggestionsReadinessRequest:
+        if (self.period_id is None) == (self.timeframe_id is None):
+            raise ValueError('Exactly one of period_id or timeframe_id is required.')
         if self.scope == AISuggestionScopeMode.SELF and self.faculty_id is not None:
             raise ValueError('faculty_id is not allowed when scope is self.')
         if self.scope == AISuggestionScopeMode.FACULTY and self.faculty_id is None:
@@ -124,16 +130,30 @@ class DepartmentHeadAISuggestionFacultyOptionsResponse(BaseModel):
 
 
 class FacultyAISuggestionsGenerateRequest(BaseModel):
-    period_id: int = Field(ge=1)
+    period_id: int | None = Field(default=None, ge=1)
+    timeframe_id: int | None = Field(default=None, ge=1)
     subject_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
     confirm_regenerate: bool = False
 
+    @model_validator(mode='after')
+    def validate_timeframe_fields(self) -> FacultyAISuggestionsGenerateRequest:
+        if (self.period_id is None) == (self.timeframe_id is None):
+            raise ValueError('Exactly one of period_id or timeframe_id is required.')
+        return self
+
 
 class FacultyAISuggestionsReadinessRequest(BaseModel):
-    period_id: int = Field(ge=1)
+    period_id: int | None = Field(default=None, ge=1)
+    timeframe_id: int | None = Field(default=None, ge=1)
     subject_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
+
+    @model_validator(mode='after')
+    def validate_timeframe_fields(self) -> FacultyAISuggestionsReadinessRequest:
+        if (self.period_id is None) == (self.timeframe_id is None):
+            raise ValueError('Exactly one of period_id or timeframe_id is required.')
+        return self
 
 
 class FacultyAISuggestionsScopeMetadata(BaseModel):

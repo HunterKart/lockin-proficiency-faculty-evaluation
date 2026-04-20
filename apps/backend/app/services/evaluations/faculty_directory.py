@@ -8,16 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.models.academic import SchoolTerm, SchoolYear
 from app.models.department import Department
-from app.models.evaluations import EvaluationPeriod
 from app.models.evaluations_analysis import (
     EvaluationAnalysisRun,
     EvaluationFacultyResult,
 )
-from app.models.role import RoleName
+from app.models.role import Role, RoleName
 from app.models.university import University
 from app.models.user import User
+from app.models.user_role import UserRole
 from app.schemas.evaluations.analysis_results import (
     AnalysisDepartmentOption,
     AnalysisResultEvaluatorSource,
@@ -68,15 +67,24 @@ class _FacultyPeriodRow:
     department_id: int | None
     department_name: str | None
     timeframe_id: int
-    period_id: int
-    academic_year_id: int
+    period_id: int | None
+    academic_year_id: int | None
     academic_year_label: str
-    semester_id: int
+    semester_id: int | None
     semester_label: str
     assessment_period: str
     latest_score: float | None
     run_triggered_at: datetime
     run_id: int
+
+
+@dataclass(slots=True)
+class _ScopedFacultyUser:
+    faculty_user_id: int
+    faculty_school_id: str
+    full_name: str
+    department_id: int | None
+    department_name: str | None
 
 
 class FacultyDirectoryAccessError(Exception):
@@ -101,6 +109,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         page: int,
         page_size: int,
     ) -> FacultyDirectoryListResponse:
+        scoped_users = await self._scoped_faculty_directory_users(user=user, role_name=role_name)
         rows = await self._faculty_period_rows(user=user, role_name=role_name)
         latest_rows_by_faculty: dict[int, _FacultyPeriodRow] = {}
         for row in rows:
@@ -110,32 +119,37 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             ) > self._faculty_period_sort_key(current):
                 latest_rows_by_faculty[row.faculty_user_id] = row
 
-        latest_rows = list(latest_rows_by_faculty.values())
-        available_departments = self._available_departments(rows=latest_rows)
-        filtered_rows = [
-            row
-            for row in latest_rows
-            if department_id is None or row.department_id == department_id
-        ]
         items = [
             FacultyDirectoryListItem(
-                faculty_user_id=row.faculty_user_id,
-                faculty_id=row.faculty_school_id,
-                full_name=row.full_name,
-                department=row.department_name,
-                latest_evaluation_score=row.latest_score,
-                latest_evaluation_period=FacultyDirectoryListPeriod(
-                    period_id=row.period_id,
-                    academic_year_id=row.academic_year_id,
-                    semester_id=row.semester_id,
-                    academic_year_label=row.academic_year_label,
-                    semester_label=row.semester_label,
-                    assessment_period=row.assessment_period,
-                    assessment_period_label=row.assessment_period.title(),
+                faculty_user_id=scoped_user.faculty_user_id,
+                faculty_id=scoped_user.faculty_school_id,
+                full_name=scoped_user.full_name,
+                department=scoped_user.department_name,
+                latest_evaluation_score=(
+                    latest_rows_by_faculty.get(scoped_user.faculty_user_id).latest_score
+                    if latest_rows_by_faculty.get(scoped_user.faculty_user_id) is not None
+                    else None
+                ),
+                latest_evaluation_period=(
+                    FacultyDirectoryListPeriod(
+                        timeframe_id=latest_row.timeframe_id,
+                        period_id=latest_row.period_id,
+                        academic_year_id=latest_row.academic_year_id,
+                        semester_id=latest_row.semester_id,
+                        academic_year_label=latest_row.academic_year_label,
+                        semester_label=latest_row.semester_label,
+                        assessment_period=latest_row.assessment_period,
+                        assessment_period_label=latest_row.assessment_period.title(),
+                    )
+                    if (latest_row := latest_rows_by_faculty.get(scoped_user.faculty_user_id))
+                    is not None
+                    else None
                 ),
             )
-            for row in filtered_rows
+            for scoped_user in scoped_users
+            if department_id is None or scoped_user.department_id == department_id
         ]
+        available_departments = self._available_departments(users=scoped_users)
 
         filtered_items = self._apply_search(items=items, search=search)
         filtered_items.sort(
@@ -169,28 +183,34 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         user: User,
         role_name: RoleName,
         faculty_user_id: int,
+        timeframe_id: int | None,
         academic_year_id: int | None,
         semester_id: int | None,
         period_id: int | None,
         evaluation_source: AnalysisResultEvaluatorSource,
         subject_id: int | None,
     ) -> FacultyDirectoryDetailResponse:
-        rows = await self._faculty_period_rows(user=user, role_name=role_name)
-        faculty_rows = [row for row in rows if row.faculty_user_id == faculty_user_id]
-        if not faculty_rows:
+        scoped_users = await self._scoped_faculty_directory_users(user=user, role_name=role_name)
+        scoped_user = next(
+            (item for item in scoped_users if item.faculty_user_id == faculty_user_id),
+            None,
+        )
+        if scoped_user is None:
             raise FacultyDirectoryAccessError(
                 code='FACULTY_DIRECTORY_NOT_FOUND',
                 message='The selected faculty member is not available in your faculty directory.',
                 status_code=404,
             )
-
+        rows = await self._faculty_period_rows(user=user, role_name=role_name)
+        faculty_rows = [row for row in rows if row.faculty_user_id == faculty_user_id]
         selected_row = self._select_faculty_period_row(
             rows=faculty_rows,
+            timeframe_id=timeframe_id,
             academic_year_id=academic_year_id,
             semester_id=semester_id,
             period_id=period_id,
         )
-        if selected_row is None:
+        if selected_row is None and faculty_rows:
             selected_row = faculty_rows[0]
 
         faculty_user = await self.session.get(User, faculty_user_id)
@@ -203,49 +223,76 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
 
         faculty_scope = FacultyScopeMetadata(
             faculty_id=faculty_user.id,
-            faculty_name=selected_row.full_name,
-            department_id=selected_row.department_id,
-            department_name=selected_row.department_name,
+            faculty_name=scoped_user.full_name,
+            department_id=scoped_user.department_id,
+            department_name=scoped_user.department_name,
         )
-        subject_options = await self._subject_options_for_faculty_period(
-            resolved=await self._resolve_run_for_university(
+        if selected_row is None:
+            subject_options: list[AnalysisSubjectOption] = []
+            report = await self._build_template_detail_for_faculty_scope(
+                scope=faculty_scope,
+                university_id=user.university_id,
+                timeframe_id=None,
+                faculty_id=faculty_user_id,
+                evaluator_source=evaluation_source,
+                subject_id=None,
+            )
+            selected_evaluator_sources: list[AnalysisResultEvaluatorSource] = []
+        else:
+            resolved = await self._resolve_run_for_university(
                 university_id=user.university_id,
                 timeframe_id=selected_row.timeframe_id,
-            ),
-            faculty_id=faculty_user_id,
-        )
-        valid_subject_ids = {option.subject_id for option in subject_options}
-        resolved_subject_id = subject_id if subject_id in valid_subject_ids else None
-        if evaluation_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
-            resolved_subject_id = None
-
-        report = await self._build_template_detail_for_faculty_scope(
-            scope=faculty_scope,
-            university_id=user.university_id,
-            timeframe_id=selected_row.timeframe_id,
-            faculty_id=faculty_user_id,
-            evaluator_source=evaluation_source,
-            subject_id=resolved_subject_id,
-        )
+            )
+            subject_options = await self._subject_options_for_faculty_period(
+                resolved=resolved,
+                faculty_id=faculty_user_id,
+            )
+            valid_subject_ids = {option.subject_id for option in subject_options}
+            resolved_subject_id = subject_id if subject_id in valid_subject_ids else None
+            if evaluation_source is AnalysisResultEvaluatorSource.DEPARTMENT_HEAD:
+                resolved_subject_id = None
+            selected_evaluator_sources = await self._available_evaluator_sources_for_selection(
+                selection=await self._resolve_selection_for_university(
+                    university_id=user.university_id,
+                    timeframe_id=selected_row.timeframe_id,
+                ),
+                faculty_ids=[faculty_user_id],
+                subject_id=resolved_subject_id,
+            )
+            report = await self._build_template_detail_for_faculty_scope(
+                scope=faculty_scope,
+                university_id=user.university_id,
+                timeframe_id=selected_row.timeframe_id,
+                faculty_id=faculty_user_id,
+                evaluator_source=evaluation_source,
+                subject_id=resolved_subject_id,
+            )
 
         university_name = await self.session.scalar(
             select(University.name).where(University.id == user.university_id)
         )
-        filter_options = self._build_filter_options(rows=faculty_rows, subjects=subject_options)
+        filter_options = self._build_filter_options(
+            rows=faculty_rows,
+            subjects=subject_options,
+            evaluation_sources=selected_evaluator_sources,
+        )
 
         return FacultyDirectoryDetailResponse(
             faculty_info=FacultyDirectoryFacultyInfo(
                 faculty_user_id=faculty_user_id,
-                faculty_id=selected_row.faculty_school_id,
-                full_name=selected_row.full_name,
-                department_name=selected_row.department_name,
+                faculty_id=scoped_user.faculty_school_id,
+                full_name=scoped_user.full_name,
+                department_name=scoped_user.department_name,
                 university_name=university_name,
             ),
             filter_options=filter_options,
             default_values=FacultyDirectoryDefaultValues(
-                academic_year_id=selected_row.academic_year_id,
-                semester_id=selected_row.semester_id,
-                period_id=selected_row.period_id,
+                timeframe_id=selected_row.timeframe_id if selected_row is not None else None,
+                academic_year_id=selected_row.academic_year_id
+                if selected_row is not None
+                else None,
+                semester_id=selected_row.semester_id if selected_row is not None else None,
+                period_id=selected_row.period_id if selected_row is not None else None,
                 evaluation_source=evaluation_source,
                 subject_id=report.selected_subject_id,
             ),
@@ -266,6 +313,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             user=user,
             role_name=role_name,
             faculty_user_id=faculty_user_id,
+            timeframe_id=payload.timeframe_id,
             academic_year_id=payload.academic_year_id,
             semester_id=payload.semester_id,
             period_id=payload.period_id,
@@ -334,95 +382,154 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         user: User,
         role_name: RoleName,
     ) -> list[_FacultyPeriodRow]:
+        scoped_users = await self._scoped_faculty_directory_users(user=user, role_name=role_name)
+        if not scoped_users:
+            return []
+
+        scoped_user_map = {item.faculty_user_id: item for item in scoped_users}
+        visible_runs = await self._list_visible_runs_for_university(
+            university_id=user.university_id
+        )
+        resolved_by_run_id = {
+            int(resolved.run.id): resolved for resolved in visible_runs if resolved.run is not None
+        }
         stmt = (
             select(
                 EvaluationFacultyResult.faculty_id,
-                User.school_id,
-                User.first_name,
-                User.last_name,
-                User.department_id,
-                Department.name,
-                EvaluationPeriod.id,
-                SchoolYear.id,
-                SchoolYear.year_start,
-                SchoolYear.year_end,
-                SchoolTerm.id,
-                SchoolTerm.semester,
-                EvaluationPeriod.assessment_period,
                 EvaluationFacultyResult.overall_score,
                 EvaluationAnalysisRun.triggered_at,
                 EvaluationAnalysisRun.id,
                 EvaluationAnalysisRun.timeframe_id,
+                EvaluationFacultyResult.period_id,
             )
             .join(
                 EvaluationAnalysisRun,
                 EvaluationAnalysisRun.id == EvaluationFacultyResult.run_id,
             )
-            .join(
-                EvaluationPeriod,
-                EvaluationPeriod.id == EvaluationFacultyResult.period_id,
-            )
-            .join(SchoolTerm, SchoolTerm.id == EvaluationPeriod.term_id)
-            .join(SchoolYear, SchoolYear.id == SchoolTerm.school_year_id)
-            .join(User, User.id == EvaluationFacultyResult.faculty_id)
-            .outerjoin(Department, Department.id == User.department_id)
             .where(
-                User.university_id == user.university_id,
-                EvaluationPeriod.university_id == user.university_id,
+                EvaluationFacultyResult.faculty_id.in_(sorted(scoped_user_map.keys())),
                 EvaluationAnalysisRun.status.in_(_VISIBLE_RUN_STATUSES),
                 EvaluationFacultyResult.overall_score.is_not(None),
             )
         )
-        if role_name is RoleName.DEPARTMENT_HEAD:
-            if user.department_id is None:
-                raise FacultyDirectoryAccessError(
-                    code='FACULTY_DIRECTORY_SCOPE_UNAVAILABLE',
-                    message='Your account is not assigned to a department faculty-directory scope.',
-                    status_code=409,
+        rows = (await self.session.execute(stmt)).all()
+        synthetic_year_ids: dict[str, int] = {}
+        synthetic_semester_ids: dict[tuple[str, str], int] = {}
+        next_synthetic_year_id = -1
+        next_synthetic_semester_id = -1
+        materialized_rows: list[_FacultyPeriodRow] = []
+        for faculty_user_id, latest_score, triggered_at, run_id, timeframe_id, period_id in rows:
+            resolved = resolved_by_run_id.get(int(run_id))
+            scoped_user = scoped_user_map.get(int(faculty_user_id))
+            if resolved is None or scoped_user is None:
+                continue
+            if resolved.period is not None:
+                academic_year_id = int(resolved.period.term.school_year_id)
+                semester_id = int(resolved.period.term_id)
+                academic_year_label = (
+                    f'{int(resolved.period.term.school_year.year_start)}'
+                    f' - {int(resolved.period.term.school_year.year_end)}'
                 )
+                semester_label = resolved.period.term.semester.value
+                assessment_period = resolved.period.assessment_period
+            else:
+                _period_label, school_year_label, semester_label = self._resolved_timeframe_labels(
+                    resolved
+                )
+                assessment_period = self._resolved_assessment_period(resolved) or ''
+                year_key = school_year_label or f'timeframe:{timeframe_id}'
+                if year_key not in synthetic_year_ids:
+                    synthetic_year_ids[year_key] = next_synthetic_year_id
+                    next_synthetic_year_id -= 1
+                academic_year_id = synthetic_year_ids[year_key]
+
+                semester_key = (year_key, semester_label or '')
+                if semester_key not in synthetic_semester_ids:
+                    synthetic_semester_ids[semester_key] = next_synthetic_semester_id
+                    next_synthetic_semester_id -= 1
+                semester_id = synthetic_semester_ids[semester_key]
+                academic_year_label = school_year_label or 'Historical Evaluation'
+                semester_label = semester_label or 'Historical Evaluation'
+            materialized_rows.append(
+                _FacultyPeriodRow(
+                    faculty_user_id=int(scoped_user.faculty_user_id),
+                    faculty_school_id=scoped_user.faculty_school_id,
+                    full_name=scoped_user.full_name,
+                    department_id=scoped_user.department_id,
+                    department_name=scoped_user.department_name,
+                    timeframe_id=int(timeframe_id),
+                    period_id=int(period_id) if period_id is not None else None,
+                    academic_year_id=academic_year_id,
+                    academic_year_label=academic_year_label,
+                    semester_id=semester_id,
+                    semester_label=semester_label,
+                    assessment_period=assessment_period,
+                    latest_score=float(latest_score) if latest_score is not None else None,
+                    run_triggered_at=triggered_at,
+                    run_id=int(run_id),
+                )
+            )
+        materialized_rows.sort(key=self._faculty_period_sort_key, reverse=True)
+        return materialized_rows
+
+    async def _scoped_faculty_directory_users(
+        self,
+        *,
+        user: User,
+        role_name: RoleName,
+    ) -> list[_ScopedFacultyUser]:
+        if role_name is RoleName.DEPARTMENT_HEAD and user.department_id is None:
+            raise FacultyDirectoryAccessError(
+                code='FACULTY_DIRECTORY_SCOPE_UNAVAILABLE',
+                message='Your account is not assigned to a department faculty-directory scope.',
+                status_code=409,
+            )
+
+        stmt = (
+            select(
+                User.id,
+                User.school_id,
+                User.first_name,
+                User.last_name,
+                User.department_id,
+                Department.name,
+            )
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .outerjoin(Department, Department.id == User.department_id)
+            .where(
+                User.university_id == user.university_id,
+                Role.name == RoleName.FACULTY.value,
+            )
+            .order_by(User.last_name.asc(), User.first_name.asc(), User.id.asc())
+        )
+        if role_name is RoleName.DEPARTMENT_HEAD:
             stmt = stmt.where(User.department_id == user.department_id)
 
         rows = (await self.session.execute(stmt)).all()
-        materialized_rows = [
-            _FacultyPeriodRow(
-                faculty_user_id=int(faculty_user_id),
-                faculty_school_id=school_id,
-                full_name=f'{first_name} {last_name}'.strip(),
-                department_id=int(department_id) if department_id is not None else None,
-                department_name=department_name,
-                timeframe_id=int(timeframe_id),
-                period_id=int(period_id),
-                academic_year_id=int(academic_year_id),
-                academic_year_label=f'{int(year_start)} - {int(year_end)}',
-                semester_id=int(semester_id),
-                semester_label=semester_label,
-                assessment_period=assessment_period,
-                latest_score=float(latest_score) if latest_score is not None else None,
-                run_triggered_at=triggered_at,
-                run_id=int(run_id),
+        users: list[_ScopedFacultyUser] = []
+        seen_user_ids: set[int] = set()
+        for (
+            faculty_user_id,
+            school_id,
+            first_name,
+            last_name,
+            department_id,
+            department_name,
+        ) in rows:
+            if int(faculty_user_id) in seen_user_ids:
+                continue
+            seen_user_ids.add(int(faculty_user_id))
+            users.append(
+                _ScopedFacultyUser(
+                    faculty_user_id=int(faculty_user_id),
+                    faculty_school_id=school_id,
+                    full_name=f'{first_name} {last_name}'.strip(),
+                    department_id=int(department_id) if department_id is not None else None,
+                    department_name=department_name,
+                )
             )
-            for (
-                faculty_user_id,
-                school_id,
-                first_name,
-                last_name,
-                department_id,
-                department_name,
-                period_id,
-                academic_year_id,
-                year_start,
-                year_end,
-                semester_id,
-                semester_label,
-                assessment_period,
-                latest_score,
-                triggered_at,
-                run_id,
-                timeframe_id,
-            ) in rows
-        ]
-        materialized_rows.sort(key=self._faculty_period_sort_key, reverse=True)
-        return materialized_rows
+        return users
 
     def _faculty_period_sort_key(
         self, row: _FacultyPeriodRow
@@ -471,13 +578,13 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
     def _available_departments(
         self,
         *,
-        rows: list[_FacultyPeriodRow],
+        users: list[_ScopedFacultyUser],
     ) -> list[AnalysisDepartmentOption]:
         departments: dict[int, str] = {}
-        for row in rows:
-            if row.department_id is None or not row.department_name:
+        for user in users:
+            if user.department_id is None or not user.department_name:
                 continue
-            departments[row.department_id] = row.department_name
+            departments[user.department_id] = user.department_name
         return [
             AnalysisDepartmentOption(
                 department_id=department_id,
@@ -493,10 +600,15 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         self,
         *,
         rows: list[_FacultyPeriodRow],
+        timeframe_id: int | None,
         academic_year_id: int | None,
         semester_id: int | None,
         period_id: int | None,
     ) -> _FacultyPeriodRow | None:
+        if timeframe_id is not None:
+            for row in rows:
+                if row.timeframe_id == timeframe_id:
+                    return row
         if period_id is not None:
             for row in rows:
                 if row.period_id == period_id:
@@ -516,15 +628,16 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         *,
         rows: list[_FacultyPeriodRow],
         subjects: list[AnalysisSubjectOption],
+        evaluation_sources: list[AnalysisResultEvaluatorSource],
     ) -> FacultyDirectoryFilterOptions:
         academic_years: list[FacultyDirectoryAcademicYearOption] = []
         seen_years: set[int] = set()
         semesters: list[FacultyDirectorySemesterOption] = []
         seen_semesters: set[int] = set()
         periods: list[FacultyDirectoryPeriodOption] = []
-        seen_periods: set[int] = set()
+        seen_periods: set[tuple[int, int | None]] = set()
         for row in rows:
-            if row.academic_year_id not in seen_years:
+            if row.academic_year_id is not None and row.academic_year_id not in seen_years:
                 academic_years.append(
                     FacultyDirectoryAcademicYearOption(
                         id=row.academic_year_id,
@@ -532,18 +645,20 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                     )
                 )
                 seen_years.add(row.academic_year_id)
-            if row.semester_id not in seen_semesters:
+            if row.semester_id is not None and row.semester_id not in seen_semesters:
                 semesters.append(
                     FacultyDirectorySemesterOption(
                         id=row.semester_id,
-                        academic_year_id=row.academic_year_id,
+                        academic_year_id=row.academic_year_id or row.semester_id,
                         label=row.semester_label,
                     )
                 )
                 seen_semesters.add(row.semester_id)
-            if row.period_id not in seen_periods:
+            period_key = (row.timeframe_id, row.period_id)
+            if period_key not in seen_periods:
                 periods.append(
                     FacultyDirectoryPeriodOption(
+                        timeframe_id=row.timeframe_id,
                         period_id=row.period_id,
                         academic_year_id=row.academic_year_id,
                         semester_id=row.semester_id,
@@ -553,16 +668,12 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
                         assessment_period_label=row.assessment_period.title(),
                     )
                 )
-                seen_periods.add(row.period_id)
+                seen_periods.add(period_key)
         return FacultyDirectoryFilterOptions(
             academic_years=academic_years,
             semesters=semesters,
             periods=periods,
-            evaluation_sources=[
-                AnalysisResultEvaluatorSource.COMBINED,
-                AnalysisResultEvaluatorSource.STUDENT,
-                AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
-            ],
+            evaluation_sources=evaluation_sources,
             subjects=subjects,
         )
 

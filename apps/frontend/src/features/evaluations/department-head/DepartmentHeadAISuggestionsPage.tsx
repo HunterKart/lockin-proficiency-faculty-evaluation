@@ -136,6 +136,7 @@ function buildSemesterOptions(
 function buildPeriodOptions(
   records: Array<{
     period: {
+      timeframe_id?: number | null
       period_id: number | null
       school_year_label: string | null
       semester: string | null
@@ -148,9 +149,9 @@ function buildPeriodOptions(
   return records
     .filter((record) => !academicYear || record.period.school_year_label === academicYear)
     .filter((record) => !semester || record.period.semester === semester)
-    .filter((record) => record.period.period_id != null)
+    .filter((record) => record.period.timeframe_id != null || record.period.period_id != null)
     .map((record) => ({
-      value: String(record.period.period_id),
+      value: String(record.period.timeframe_id ?? record.period.period_id),
       label: formatShortPeriodLabel(record.period.assessment_period),
     }))
 }
@@ -323,6 +324,16 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
     useDepartmentHeadAISuggestionRunMutations()
 
   const records = useMemo(() => recordsQuery.data?.records ?? [], [recordsQuery.data?.records])
+  const selectedRecord = useMemo(
+    () =>
+      records.find(
+        (record) =>
+          String(record.period.timeframe_id ?? record.period.period_id) === selectedPeriodId,
+      ) ?? null,
+    [records, selectedPeriodId],
+  )
+  const activePeriodId = selectedRecord?.period.period_id ?? null
+  const activeTimeframeId = selectedRecord?.period.timeframe_id ?? null
   const academicYearOptions = useMemo(() => buildAcademicYearOptions(records), [records])
   const semesterOptions = useMemo(
     () => buildSemesterOptions(records, academicYear),
@@ -339,14 +350,6 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
         label: item.faculty_name,
       })),
     [facultyOptionsQuery.data?.items],
-  )
-  const evaluatorSourceOptions = useMemo<SelectFieldOption[]>(
-    () =>
-      ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.map((option) => ({
-        value: option.value,
-        label: option.label,
-      })),
-    [],
   )
   const listQuery = useQuery(
     departmentHeadAISuggestionRunsQueryOptions({
@@ -378,17 +381,41 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
   const readinessEnabled =
     mode === 'generate' &&
     selectedPeriodId.length > 0 &&
+    (activePeriodId != null || activeTimeframeId != null) &&
     (scope === 'self' || selectedFacultyId.length > 0)
   const readinessQuery = useDepartmentHeadAISuggestionReadiness(
     {
       scope,
-      period_id: Number(selectedPeriodId || 0),
+      period_id: activePeriodId ?? undefined,
+      timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
       faculty_id: scope === 'faculty' ? Number(selectedFacultyId || 0) : undefined,
       evaluator_source: toAnalysisApiEvaluatorSource(evaluatorSource),
     },
     readinessEnabled,
   )
   const readinessResponse = readinessQuery.data ?? null
+  const evaluatorSourceOptions = useMemo<SelectFieldOption[]>(() => {
+    const availableSources = readinessResponse?.evaluator_source.available ?? []
+    return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => {
+      if (option.value === 'students') {
+        return availableSources.includes('student')
+      }
+      if (option.value === 'dept_head') {
+        return availableSources.includes('department_head')
+      }
+      return availableSources.includes('combined')
+    }).map((option) => ({
+      value: option.value,
+      label: option.label,
+    }))
+  }, [readinessResponse?.evaluator_source.available])
+
+  useEffect(() => {
+    const validValues = new Set(evaluatorSourceOptions.map((option) => option.value))
+    if (validValues.size > 0 && !validValues.has(evaluatorSource)) {
+      setEvaluatorSource(evaluatorSourceOptions[0]?.value as EvaluatorSourceValue)
+    }
+  }, [evaluatorSource, evaluatorSourceOptions])
 
   const updateRouteSearch = (
     updates: Partial<DepartmentHeadAISuggestionsRouteSearch>,
@@ -443,10 +470,11 @@ export default function DepartmentHeadAISuggestionsPage(): JSX.Element {
   async function submitGeneration(
     overrides: Partial<DepartmentHeadAISuggestionsGeneratePayload> = {},
   ): Promise<void> {
-    if (!canGenerate) return
+    if (!canGenerate || (activePeriodId == null && activeTimeframeId == null)) return
     const payload: DepartmentHeadAISuggestionsGeneratePayload = {
       scope,
-      period_id: Number(selectedPeriodId),
+      period_id: activePeriodId ?? undefined,
+      timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
       faculty_id: scope === 'faculty' ? Number(selectedFacultyId) : undefined,
       evaluator_source: toAnalysisApiEvaluatorSource(evaluatorSource),
       ...overrides,

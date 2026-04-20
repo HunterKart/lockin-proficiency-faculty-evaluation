@@ -56,7 +56,7 @@ from app.models.academic import (
     TermSemester,
 )
 from app.models.department import Department
-from app.models.enrollment_listing import EnrollmentListing
+from app.models.enrollment_listing import EnrollmentListing, EnrollmentTermSummaryProjection
 from app.models.evaluations import (
     EvaluationSubmission,
     EvaluationTask,
@@ -1898,83 +1898,57 @@ class UniversitySetupService:
                 pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
             )
 
-        filters = [EnrollmentListing.university_id == university_id]
+        filters = [EnrollmentTermSummaryProjection.university_id == university_id]
         if term_state == 'current':
             filters.append(
                 and_(
-                    EnrollmentListing.school_year_is_active.is_(True),
-                    EnrollmentListing.school_year_end >= now().year,
+                    EnrollmentTermSummaryProjection.school_year_is_active.is_(True),
+                    EnrollmentTermSummaryProjection.school_year_end >= now().year,
                 )
             )
         elif term_state == 'historical':
             filters.append(
                 or_(
-                    EnrollmentListing.school_year_is_active.is_(False),
-                    EnrollmentListing.school_year_end < now().year,
+                    EnrollmentTermSummaryProjection.school_year_is_active.is_(False),
+                    EnrollmentTermSummaryProjection.school_year_end < now().year,
                 )
             )
 
         search_filter = _build_tokenized_ilike_filter(
             search_query,
-            EnrollmentListing.academic_term_label,
-            EnrollmentListing.semester_label,
-            cast(EnrollmentListing.school_year_start, String),
-            cast(EnrollmentListing.school_year_end, String),
+            EnrollmentTermSummaryProjection.academic_term_label,
+            EnrollmentTermSummaryProjection.semester_label,
+            cast(EnrollmentTermSummaryProjection.school_year_start, String),
+            cast(EnrollmentTermSummaryProjection.school_year_end, String),
         )
         if search_filter is not None:
             filters.append(search_filter)
 
         total_items = int(
             await self._session.scalar(
-                select(func.count(distinct(EnrollmentListing.school_term_id))).where(*filters)
+                select(func.count(EnrollmentTermSummaryProjection.school_term_id)).where(*filters)
             )
             or 0
         )
         pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
         result = await self._session.execute(
-            select(
-                EnrollmentListing.school_term_id,
-                EnrollmentListing.academic_term_label,
-                EnrollmentListing.school_year_is_active,
-                EnrollmentListing.school_year_end,
-                EnrollmentListing.school_year_start,
-                EnrollmentListing.semester_label,
-                func.count(EnrollmentListing.enrollment_id).label('record_count'),
-                func.count(distinct(EnrollmentListing.student_id)).label('student_count'),
-                func.count(distinct(EnrollmentListing.subject_offering_id)).label(
-                    'subject_offering_count'
-                ),
-                func.sum(case((EnrollmentListing.archived_at.is_(None), 1), else_=0)).label(
-                    'active_record_count'
-                ),
-                func.sum(case((EnrollmentListing.archived_at.is_not(None), 1), else_=0)).label(
-                    'archived_record_count'
-                ),
-                func.max(Enrollment.created_at).label('last_record_added_at'),
-                func.max(Enrollment.updated_at).label('last_record_updated_at'),
-            )
-            .select_from(EnrollmentListing)
-            .join(Enrollment, Enrollment.id == EnrollmentListing.enrollment_id)
+            select(EnrollmentTermSummaryProjection)
             .where(*filters)
-            .group_by(
-                EnrollmentListing.school_term_id,
-                EnrollmentListing.academic_term_label,
-                EnrollmentListing.school_year_is_active,
-                EnrollmentListing.school_year_end,
-                EnrollmentListing.school_year_start,
-                EnrollmentListing.semester_label,
-            )
             .order_by(
-                EnrollmentListing.school_year_start.desc(),
-                EnrollmentListing.school_year_end.desc(),
-                _term_recency_order_expression(EnrollmentListing.semester_label).desc(),
+                EnrollmentTermSummaryProjection.school_year_start.desc(),
+                EnrollmentTermSummaryProjection.school_year_end.desc(),
+                _term_recency_order_expression(
+                    EnrollmentTermSummaryProjection.semester_label
+                ).desc(),
             )
             .offset((pagination.page - 1) * pagination.page_size)
             .limit(pagination.page_size)
         )
 
         return EnrollmentTermsResponse(
-            terms=[self._serialize_enrollment_term_summary(row=row) for row in result.all()],
+            terms=[
+                self._serialize_enrollment_term_summary(row=row) for row in result.scalars().all()
+            ],
             pagination=pagination,
         )
 
@@ -2567,44 +2541,14 @@ class UniversitySetupService:
         school_term_id: int,
     ) -> EnrollmentTermSummary:
         result = await self._session.execute(
-            select(
-                EnrollmentListing.school_term_id,
-                EnrollmentListing.academic_term_label,
-                EnrollmentListing.school_year_is_active,
-                EnrollmentListing.school_year_end,
-                EnrollmentListing.school_year_start,
-                EnrollmentListing.semester_label,
-                func.count(EnrollmentListing.enrollment_id).label('record_count'),
-                func.count(distinct(EnrollmentListing.student_id)).label('student_count'),
-                func.count(distinct(EnrollmentListing.subject_offering_id)).label(
-                    'subject_offering_count'
-                ),
-                func.sum(case((EnrollmentListing.archived_at.is_(None), 1), else_=0)).label(
-                    'active_record_count'
-                ),
-                func.sum(case((EnrollmentListing.archived_at.is_not(None), 1), else_=0)).label(
-                    'archived_record_count'
-                ),
-                func.max(Enrollment.created_at).label('last_record_added_at'),
-                func.max(Enrollment.updated_at).label('last_record_updated_at'),
-            )
-            .select_from(EnrollmentListing)
-            .join(Enrollment, Enrollment.id == EnrollmentListing.enrollment_id)
+            select(EnrollmentTermSummaryProjection)
             .where(
-                EnrollmentListing.university_id == university_id,
-                EnrollmentListing.school_term_id == school_term_id,
-            )
-            .group_by(
-                EnrollmentListing.school_term_id,
-                EnrollmentListing.academic_term_label,
-                EnrollmentListing.school_year_is_active,
-                EnrollmentListing.school_year_end,
-                EnrollmentListing.school_year_start,
-                EnrollmentListing.semester_label,
+                EnrollmentTermSummaryProjection.university_id == university_id,
+                EnrollmentTermSummaryProjection.school_term_id == school_term_id,
             )
             .limit(1)
         )
-        row = result.first()
+        row = result.scalar_one_or_none()
         if row is None:
             raise UniversitySetupServiceError(
                 status_code=404,

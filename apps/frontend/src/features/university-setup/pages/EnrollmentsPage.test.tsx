@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
+  getActiveUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentImportSession,
   getUniversitySetupEnrollmentTermDetail,
   listUniversitySetupEnrollmentImportRows,
@@ -183,6 +184,7 @@ describe('EnrollmentsPage', () => {
     vi.mocked(getUniversitySetupEnrollmentImportSession).mockResolvedValue(
       structuredClone(READY_IMPORT_SESSION),
     )
+    vi.mocked(getActiveUniversitySetupEnrollmentImportSession).mockResolvedValue(null)
     vi.mocked(listUniversitySetupEnrollmentImportRows).mockResolvedValue({
       rows: [
         {
@@ -219,6 +221,19 @@ describe('EnrollmentsPage', () => {
     expect(screen.queryByRole('tab', { name: /Import History/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/How this page works/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/Open term/i)).not.toBeInTheDocument()
+  })
+
+  it('skips readiness fetch on first render and loads it only when import opens', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    renderWithQueryClient(<EnrollmentsPage />)
+
+    expect(await screen.findByText(/2025-2026 · 1st Semester/i)).toBeVisible()
+    expect(getUniversitySetupReadiness).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+
+    expect(getUniversitySetupReadiness).toHaveBeenCalledTimes(1)
+    expect(await screen.findByRole('dialog', { name: /Import Enrollments/i })).toBeInTheDocument()
   })
 
   it('loads raw enrollment rows only after explicit request in term detail', async () => {

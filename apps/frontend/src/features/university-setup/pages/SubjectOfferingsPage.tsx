@@ -19,7 +19,6 @@ import {
 import { toast } from 'sonner'
 
 import { fetchAcademicModalities, fetchAcademicTerms } from '@/api/academic'
-import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeUniversitySetupSubjectOfferingsImport,
   applyUniversitySetupSubjectOfferingsImport,
@@ -102,8 +101,9 @@ import {
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
 import {
-  UNIVERSITY_SETUP_READINESS_QUERY_KEY,
   UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  ensureUniversitySetupReadinessItem,
+  getCachedUniversitySetupReadinessItem,
 } from '@/features/university-setup/query-defaults'
 import {
   LookupSelectField,
@@ -572,6 +572,9 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [importDragging, setImportDragging] = useState(false)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
+  const [offeringsReadiness, setOfferingsReadiness] = useState(() =>
+    getCachedUniversitySetupReadinessItem(queryClient, 'university_setup_subject_offerings'),
+  )
   const selectedSchoolTermId =
     termFilter !== CURRENT_TERM_FILTER_VALUE && termFilter !== ALL_TERM_FILTER_VALUE
       ? Number.parseInt(termFilter, 10)
@@ -662,11 +665,6 @@ export default function SubjectOfferingsPage(): JSX.Element {
     queryFn: fetchAcademicModalities,
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
   })
-  const readinessQuery = useQuery({
-    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
-    queryFn: getUniversitySetupReadiness,
-    refetchOnWindowFocus: true,
-  })
 
   const offeringsResponse = offeringsQuery.data
   const offerings = useMemo(
@@ -692,13 +690,6 @@ export default function SubjectOfferingsPage(): JSX.Element {
   const terms = useMemo(() => termsQuery.data ?? [], [termsQuery.data])
   const modalities = useMemo(() => modalitiesQuery.data ?? [], [modalitiesQuery.data])
   const termFilterOptions = useMemo(() => buildSubjectOfferingTermFilterOptions(terms), [terms])
-  const offeringsReadiness = useMemo(
-    () =>
-      readinessQuery.data?.items.find(
-        (item) => item.view === 'university_setup_subject_offerings',
-      ) ?? null,
-    [readinessQuery.data?.items],
-  )
   const offeringsBlockedReason =
     offeringsReadiness?.status === 'blocked' ? offeringsReadiness.message : null
   const recommendedTermFilter = normalizeSubjectOfferingsTermFilter(
@@ -1188,12 +1179,18 @@ export default function SubjectOfferingsPage(): JSX.Element {
   })
 
   const openAddOffering = () => {
-    setOfferingModalMode('add')
-    setEditingOfferingId(null)
-    setOfferingForm(emptyOfferingForm())
-    setEdpCodeUnlocked(true)
-    setShowValidation(false)
-    setOfferingModalOpen(true)
+    void (async () => {
+      const ready = await ensureSubjectOfferingsReady(
+        'Unable to check subject offering prerequisites.',
+      )
+      if (!ready) return
+      setOfferingModalMode('add')
+      setEditingOfferingId(null)
+      setOfferingForm(emptyOfferingForm())
+      setEdpCodeUnlocked(true)
+      setShowValidation(false)
+      setOfferingModalOpen(true)
+    })()
   }
 
   const openEditOffering = (row: UniversitySetupSubjectOffering) => {
@@ -1237,9 +1234,32 @@ export default function SubjectOfferingsPage(): JSX.Element {
     }))
   }
 
+  async function ensureSubjectOfferingsReady(fallback: string): Promise<boolean> {
+    try {
+      const readiness = await ensureUniversitySetupReadinessItem(
+        queryClient,
+        'university_setup_subject_offerings',
+      )
+      setOfferingsReadiness(readiness)
+      if (readiness?.status === 'blocked') {
+        toast.error(readiness.message)
+        return false
+      }
+      return true
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, fallback))
+      return false
+    }
+  }
+
   async function openImportDialog(): Promise<void> {
     if (importState.file != null || importState.sessionId != null) {
       setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    if (
+      !(await ensureSubjectOfferingsReady('Unable to check subject offering import prerequisites.'))
+    ) {
       return
     }
     try {

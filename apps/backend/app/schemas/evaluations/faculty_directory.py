@@ -22,9 +22,10 @@ class FacultyDirectorySemesterOption(BaseModel):
 
 
 class FacultyDirectoryPeriodOption(BaseModel):
-    period_id: int
-    academic_year_id: int
-    semester_id: int
+    timeframe_id: int
+    period_id: int | None = None
+    academic_year_id: int | None = None
+    semester_id: int | None = None
     academic_year_label: str
     semester_label: str
     assessment_period: str
@@ -42,6 +43,7 @@ class FacultyDirectoryFilterOptions(BaseModel):
 
 
 class FacultyDirectoryDefaultValues(BaseModel):
+    timeframe_id: int | None = None
     academic_year_id: int | None = None
     semester_id: int | None = None
     period_id: int | None = None
@@ -65,9 +67,10 @@ class FacultyDirectoryRatingLegendItem(BaseModel):
 
 
 class FacultyDirectoryListPeriod(BaseModel):
-    period_id: int
-    academic_year_id: int
-    semester_id: int
+    timeframe_id: int
+    period_id: int | None = None
+    academic_year_id: int | None = None
+    semester_id: int | None = None
     academic_year_label: str
     semester_label: str
     assessment_period: str
@@ -106,8 +109,9 @@ class FacultyDirectoryDetailResponse(BaseModel):
 
 
 class FacultyDirectoryGenerateReportContextRequest(BaseModel):
-    academic_year_id: int | None = Field(default=None, ge=1)
-    semester_id: int | None = Field(default=None, ge=1)
+    timeframe_id: int | None = Field(default=None, ge=1)
+    academic_year_id: int | None = None
+    semester_id: int | None = None
     period_id: int | None = Field(default=None, ge=1)
     evaluation_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
     subject_id: int | None = Field(default=None, ge=1)

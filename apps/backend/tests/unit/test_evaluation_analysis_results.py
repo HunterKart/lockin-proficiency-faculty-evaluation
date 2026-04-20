@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import pytest
 from app.core.config import settings
 from app.schemas.evaluations.analysis_results import (
     AnalysisDashboardTrendPoint,
@@ -77,3 +78,50 @@ def test_select_group_run_handles_timeframe_only_run_without_period() -> None:
     )
 
     assert selected is live_run
+
+
+@pytest.mark.asyncio
+async def test_resolve_selection_for_university_defaults_to_grouped_historical_rollup() -> None:
+    service = EvaluationAnalysisResultsService(session=None, settings=settings)
+    historical_a = _ResolvedResultRun(
+        period=None,
+        run=SimpleNamespace(
+            id=7,
+            timeframe=SimpleNamespace(
+                source_kind=SimpleNamespace(value='historical_archive'),
+                source_archive_id=10,
+                source_archive=None,
+            ),
+            triggered_at=2,
+        ),
+    )
+    historical_b = _ResolvedResultRun(
+        period=None,
+        run=SimpleNamespace(
+            id=6,
+            timeframe=SimpleNamespace(
+                source_kind=SimpleNamespace(value='historical_archive'),
+                source_archive_id=11,
+                source_archive=None,
+            ),
+            triggered_at=1,
+        ),
+    )
+
+    async def _list_visible_runs_for_university(*, university_id: int):
+        del university_id
+        return [historical_a, historical_b]
+
+    service._list_visible_runs_for_university = _list_visible_runs_for_university  # type: ignore[method-assign]
+    service._resolved_timeframe_labels = lambda resolved: (  # type: ignore[method-assign]
+        'AY 2020-2021 · 2nd Semester · Finals',
+        'AY 2020-2021',
+        '2nd Semester',
+    )
+    service._resolved_assessment_period = lambda resolved: 'final'  # type: ignore[method-assign]
+
+    selection = await service._resolve_selection_for_university(university_id=1)
+
+    assert selection.matched_run_count == 2
+    assert selection.selection_kind == 'rollup'
+    assert selection.anchor is historical_a
