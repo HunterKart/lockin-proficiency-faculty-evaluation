@@ -79,7 +79,8 @@ Important rules:
 - `infra/docker-compose.dokploy.yml` uses normal `${VAR}` interpolation.
 - Dokploy renders its Project and Environment variables into a `.env` before Compose runs.
 - Dokploy-specific `${{project.KEY}}` and `${{environment.KEY}}` references belong in `dokploy-env-strat/service-vars.env.example`, not in the compose file.
-- Dokploy now mirrors the local backend-image reuse pattern: `backend` is the only service that builds the backend image, and `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker` reuse that same on-host Compose-built image.
+- Dokploy keeps one shared backend image tag, `proficiency-backend-dokploy:local`, across `backend`, `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker`.
+- Each backend-based service declares the same local build context and `pull_policy: build` so Dokploy and Compose build that shared tag on-host instead of trying to pull it from a registry before it exists.
 - The Dokploy backend image reuse is local to the deployment host and Compose project. It is not a registry-push workflow and does not assume Dokploy build servers or pre-published images.
 - JSON-style values must stay valid JSON.
   Use `[]` for empty lists.
@@ -99,7 +100,7 @@ That check verifies:
 - Dokploy env examples still cover the tracked backend, frontend, and infra env surface
 - The Dokploy service-variable worksheet uses valid scoped references and matches the compose file
 - `docker-compose.dev.yml` still resolves and includes the required `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker` topology
-- `docker-compose.dokploy.yml` still resolves for both production and staging merged env inputs with the same worker split, shared import staging volume, backend upload and import mounts, shared backend image reuse, and the `analysis-ml` asset self-check wiring
+- `docker-compose.dokploy.yml` still resolves for both production and staging merged env inputs with the same worker split, shared import staging volume, backend upload and import mounts, shared local backend image tag/build wiring, and the `analysis-ml` asset self-check wiring
 
 For a full handoff-quality validation, also run:
 
