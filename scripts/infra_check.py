@@ -176,20 +176,17 @@ def validate_dokploy_backend_image_reuse(label: str, compose_output: str) -> lis
         else:
             images[service_name] = image
 
-    backend_body = service_block(compose_output, 'backend')
-    if backend_body is not None:
-        if re.search(r'^    build:\n', backend_body, re.M) is None:
-            errors.append(f'{label}: service `backend` must remain the single backend build owner')
-        if re.search(r'^    pull_policy: build$', backend_body, re.M) is None:
-            errors.append(
-                f'{label}: service `backend` must force local builds with `pull_policy: build`'
-            )
-
-    for service_name in shared_services[1:]:
+    for service_name in shared_services:
         body = service_block(compose_output, service_name)
-        if body is not None and re.search(r'^    build:\n', body, re.M) is not None:
+        if body is None:
+            continue
+        if re.search(r'^    build:\n', body, re.M) is None:
             errors.append(
-                f'{label}: service `{service_name}` must not render its own backend build block'
+                f'{label}: service `{service_name}` must render the shared backend build block'
+            )
+        if re.search(r'^    pull_policy: build$', body, re.M) is None:
+            errors.append(
+                f'{label}: service `{service_name}` must force local builds with `pull_policy: build`'
             )
 
     if len(images) == len(shared_services):
