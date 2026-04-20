@@ -80,6 +80,32 @@ def test_select_group_run_handles_timeframe_only_run_without_period() -> None:
     assert selected is live_run
 
 
+def test_keyword_summary_items_filter_low_signal_terms_from_stored_results() -> None:
+    service = EvaluationAnalysisResultsService(session=None, settings=settings)
+
+    items = service._keyword_summary_items(
+        [
+            {
+                'normalized_keyphrase': 'sir',
+                'frequency': 7,
+                'sentiment_label': 'positive',
+            },
+            {
+                'normalized_keyphrase': 'clear guidance',
+                'frequency': 5,
+                'sentiment_label': 'positive',
+            },
+            {
+                'normalized_keyphrase': 'miss nikki',
+                'frequency': 4,
+                'sentiment_label': 'positive',
+            },
+        ]
+    )
+
+    assert [item.normalized_keyphrase for item in items] == ['clear guidance']
+
+
 @pytest.mark.asyncio
 async def test_resolve_selection_for_university_defaults_to_grouped_historical_rollup() -> None:
     service = EvaluationAnalysisResultsService(session=None, settings=settings)

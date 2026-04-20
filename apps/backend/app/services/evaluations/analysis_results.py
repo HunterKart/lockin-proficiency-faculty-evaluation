@@ -128,6 +128,7 @@ from app.services.evaluations.analysis_aggregation import (
     AnalysisAggregationResult,
     EvaluationAnalysisAggregationService,
 )
+from app.services.evaluations.analysis_keyphrases import is_low_signal_keyphrase
 from app.services.evaluations.analysis_runs import _period_labels
 from app.services.evaluations.analysis_timeframes import timeframe_labels_from_record
 from app.services.evaluations.base import BaseEvaluationService
@@ -7757,6 +7758,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 sentiment_label=item.get('sentiment_label'),
             )
             for item in keyword_summary
+            if not is_low_signal_keyphrase(item.get('normalized_keyphrase'))
         ]
 
     def _build_period_metadata(

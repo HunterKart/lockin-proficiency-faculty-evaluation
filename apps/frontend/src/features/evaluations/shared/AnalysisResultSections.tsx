@@ -9,6 +9,7 @@ import type {
   SentimentDistributionItem,
   UniversityDepartmentResultItem,
 } from '@/api/evaluations/analysis'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import {
   formatAnalysisCount,
   formatAnalysisNormalizedScore,
@@ -104,6 +105,16 @@ export function AnalysisCriterionScoresTable({
 }
 
 export function AnalysisKeywordList({ keywords }: { keywords: KeywordSummaryItem[] }): JSX.Element {
+  if (keywords.length === 0) {
+    return (
+      <OperationalDataEmptyState
+        title="No keywords available yet"
+        description="No meaningful recurring keywords are available for this selection."
+        className="max-w-none gap-2 px-4 py-8"
+      />
+    )
+  }
+
   return (
     <ul className="space-y-2">
       {keywords.map((keyword) => (

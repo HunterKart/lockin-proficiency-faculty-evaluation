@@ -26,6 +26,7 @@ import type {
   UniversityDashboardResponse,
 } from '@/api/evaluations/analysis'
 import MetricCard from '@/components/common/MetricCard'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleTrigger } from '@/components/ui/collapsible'
@@ -402,6 +403,23 @@ function getWordToneClassName(sentiment: WordCloudEntry['sentiment']): string {
   if (sentiment === 'positive') return 'text-emerald-500 dark:text-emerald-300'
   if (sentiment === 'negative') return 'text-rose-500 dark:text-rose-300'
   return 'text-sky-500 dark:text-sky-300'
+}
+
+function getFeedbackCloudEmptyCopy(filter: FeedbackCloudFilter): {
+  title: string
+  description: string
+} {
+  if (filter === 'overall') {
+    return {
+      title: 'No feedback themes available yet',
+      description: 'No meaningful recurring keywords are available for this selection.',
+    }
+  }
+
+  return {
+    title: `No ${filter} feedback themes available yet`,
+    description: `No meaningful recurring ${filter} keywords are available for this selection.`,
+  }
 }
 
 function isJsdomRuntime(): boolean {
@@ -813,6 +831,23 @@ function WordCloudFallback({
   subject: string
 }): JSX.Element {
   const filteredEntries = filterFeedbackCloudEntries(entries, filter)
+  const emptyCopy = getFeedbackCloudEmptyCopy(filter)
+
+  if (filteredEntries.length === 0) {
+    return (
+      <div
+        aria-label={getFeedbackCloudAriaDescription(filter, subject)}
+        className="flex h-full w-full items-center justify-center rounded-[1rem]"
+      >
+        <OperationalDataEmptyState
+          title={emptyCopy.title}
+          description={emptyCopy.description}
+          icon={<MessageSquareText className="size-5" aria-hidden="true" />}
+          className="max-w-lg gap-2 px-6 py-8"
+        />
+      </div>
+    )
+  }
 
   return (
     <div
@@ -981,6 +1016,7 @@ export function AnalysisDashboard({
   const strengths = toInsightItems(response?.collections.strengths ?? [])
   const concerns = toInsightItems(response?.collections.concerns ?? [])
   const wordCloudEntries = toWordCloudEntries(response?.collections.keyword_summary ?? [])
+  const filteredWordCloudEntries = filterFeedbackCloudEntries(wordCloudEntries, feedbackCloudFilter)
   const feedbackSubject = getWordCloudSubject(roleVariant)
   const shouldShowWarning =
     response?.period.run_status != null && response.period.run_status !== 'completed'
@@ -1362,7 +1398,7 @@ export function AnalysisDashboard({
 
                 <div className="mt-6 rounded-[1.25rem] border border-border/80 bg-background/60 p-3 sm:p-4">
                   <div className="h-[300px] sm:h-[340px] lg:h-[380px]">
-                    {wordCloudReady ? (
+                    {wordCloudReady && filteredWordCloudEntries.length > 0 ? (
                       <ReactECharts
                         option={buildWordCloudOption(
                           palette,
