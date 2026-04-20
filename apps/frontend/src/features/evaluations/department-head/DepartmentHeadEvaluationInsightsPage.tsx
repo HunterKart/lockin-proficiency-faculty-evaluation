@@ -302,8 +302,17 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => option.value === 'students')
     }
 
-    return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS
-  }, [reportIsSelfScope])
+    const availableSources = reportResponse?.evaluator_source.available ?? []
+    return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => {
+      if (option.value === 'students') {
+        return availableSources.includes('student')
+      }
+      if (option.value === 'dept_head') {
+        return availableSources.includes('department_head')
+      }
+      return availableSources.includes('combined')
+    })
+  }, [reportIsSelfScope, reportResponse?.evaluator_source.available])
   const reportSubjectOptions = useMemo<SelectFieldOption[]>(() => {
     return [
       { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
@@ -338,6 +347,21 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       }))
     }
   }, [reportState.subjectValue, reportSubjectOptions, viewMode])
+
+  useEffect(() => {
+    if (viewMode !== 'report' || reportIsSelfScope) {
+      return
+    }
+
+    const validValues = new Set(reportEvaluationSourceOptions.map((option) => option.value))
+    if (validValues.size > 0 && !validValues.has(reportState.evaluatorSource)) {
+      setReportState((current) => ({
+        ...current,
+        evaluatorSource: reportEvaluationSourceOptions[0]?.value as typeof current.evaluatorSource,
+        subjectValue: OVERALL_SUBJECT_VALUE,
+      }))
+    }
+  }, [reportEvaluationSourceOptions, reportIsSelfScope, reportState.evaluatorSource, viewMode])
 
   function openRecord(record: DepartmentRecordItem): void {
     setSelectedPeriod(record.period)

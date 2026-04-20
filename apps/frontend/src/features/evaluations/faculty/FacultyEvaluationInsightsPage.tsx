@@ -254,6 +254,18 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   })
 
   const reportSubjectVisible = reportState.evaluatorSource !== 'dept_head'
+  const reportEvaluationSourceOptions = useMemo<SelectFieldOption[]>(() => {
+    const availableSources = reportQuery.data?.evaluator_source.available ?? []
+    return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => {
+      if (option.value === 'students') {
+        return availableSources.includes('student')
+      }
+      if (option.value === 'dept_head') {
+        return availableSources.includes('department_head')
+      }
+      return availableSources.includes('combined')
+    })
+  }, [reportQuery.data?.evaluator_source.available])
   const subjectOptions = useMemo<SelectFieldOption[]>(() => {
     const response = reportQuery.data
     return [
@@ -275,6 +287,22 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
       }))
     }
   }, [reportState.subjectValue, reportSubjectVisible])
+
+  useEffect(() => {
+    if (viewMode !== 'report') {
+      return
+    }
+
+    const validValues = new Set(reportEvaluationSourceOptions.map((option) => option.value))
+    if (validValues.size > 0 && !validValues.has(reportState.evaluatorSource)) {
+      setReportState((current) => ({
+        ...current,
+        evaluatorSource: reportEvaluationSourceOptions[0]?.value as AnalysisResultUiEvaluatorSource,
+        subjectValue: OVERALL_SUBJECT_VALUE,
+        sectionPage: 0,
+      }))
+    }
+  }, [reportEvaluationSourceOptions, reportState.evaluatorSource, viewMode])
 
   useEffect(() => {
     if (viewMode !== 'report') {
@@ -787,7 +815,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                       sectionPage: 0,
                     }))
                   }
-                  options={ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS}
+                  options={reportEvaluationSourceOptions}
                   placeholder="Select Evaluation Source"
                   containerClassName="w-full sm:w-[15rem]"
                   triggerClassName={dashboardEnabledTriggerClassName}

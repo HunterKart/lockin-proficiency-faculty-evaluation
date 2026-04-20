@@ -3,7 +3,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
-from app.schemas.evaluations.ai_suggestions import AISuggestionResult
+from app.schemas.evaluations.ai_suggestions import (
+    AISuggestionResult,
+    DepartmentHeadAISuggestionsReadinessRequest,
+    FacultyAISuggestionsReadinessRequest,
+)
 from app.services.evaluations.ai_suggestions import (
     AISuggestionsContractError,
     GeminiAISuggestionsService,
@@ -78,3 +82,15 @@ def test_ai_suggestions_service_rejects_invalid_payload_shape() -> None:
 
     with pytest.raises(AISuggestionsContractError, match='required response schema'):
         service.generate(prompt_payload={'hello': 'world'})
+
+
+def test_faculty_ai_suggestions_request_accepts_historical_timeframe() -> None:
+    payload = FacultyAISuggestionsReadinessRequest(timeframe_id=9)
+
+    assert payload.timeframe_id == 9
+    assert payload.period_id is None
+
+
+def test_department_head_ai_suggestions_request_requires_exactly_one_period_selector() -> None:
+    with pytest.raises(ValueError, match='Exactly one of period_id or timeframe_id is required'):
+        DepartmentHeadAISuggestionsReadinessRequest(scope='self')

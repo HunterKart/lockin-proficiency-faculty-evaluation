@@ -19,7 +19,7 @@ import {
 } from '@/api/university-admin/historical-evaluations'
 import { listDepartmentsPrograms } from '@/api/university-admin/university-setup'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
-import { renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
+import { createTestQueryClient, renderWithQueryClient, selectOptionByLabel } from '@/test/utils'
 
 const navigateMock = vi.fn()
 const routerStateMock = {
@@ -390,6 +390,22 @@ describe('HistoricalDataPage', () => {
     })
   })
 
+  it('skips readiness fetch on first render and checks it when import opens', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    renderWithQueryClient(<HistoricalDataPage />)
+
+    expect(await screen.findByText(/2024-2025/i)).toBeVisible()
+    expect(getReadinessMock).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: /^Import$/i }))
+
+    expect(getReadinessMock).toHaveBeenCalledTimes(1)
+    expect(
+      await screen.findByRole('dialog', { name: /Import Historical Evaluations/i }),
+    ).toBeInTheDocument()
+  })
+
   it('hides the empty-state import action when historical prerequisites are not ready', async () => {
     listArchivesMock.mockResolvedValue({
       groups: [],
@@ -416,7 +432,21 @@ describe('HistoricalDataPage', () => {
       ],
     })
 
-    renderWithQueryClient(<HistoricalDataPage />)
+    const queryClient = createTestQueryClient()
+    queryClient.setQueryData(['university-setup', 'readiness'], {
+      items: [
+        {
+          view: 'university_setup_historical_data',
+          title: 'Historical Evaluations',
+          status: 'blocked',
+          message: 'Historical imports require a student evaluation form template.',
+          count: 0,
+          actionLabel: 'Open prerequisites',
+          actionView: 'evaluation_form',
+        },
+      ],
+    })
+    renderWithQueryClient(<HistoricalDataPage />, queryClient)
 
     const emptyState = (await screen.findByText(/No historical evaluation terms yet/i)).closest(
       'td',

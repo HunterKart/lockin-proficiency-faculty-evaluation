@@ -177,37 +177,40 @@ class EvaluationReportsService(FacultyDirectoryService):
             semester=self._enum_value(semester),
             period=self._enum_value(period),
         )
+        combined_available = await self._runs_have_scope_data(
+            runs=matching_runs,
+            user=user,
+            role_name=role_name,
+            scope=scope,
+            faculty_user_id=faculty_user_id,
+            department_id=department_id,
+            all_departments=all_departments,
+            source=ReportEvaluationSource.COMBINED,
+        )
+        students_available = await self._runs_have_scope_data(
+            runs=matching_runs,
+            user=user,
+            role_name=role_name,
+            scope=scope,
+            faculty_user_id=faculty_user_id,
+            department_id=department_id,
+            all_departments=all_departments,
+            source=ReportEvaluationSource.STUDENTS,
+        )
+        department_head_available = await self._runs_have_scope_data(
+            runs=matching_runs,
+            user=user,
+            role_name=role_name,
+            scope=scope,
+            faculty_user_id=faculty_user_id,
+            department_id=department_id,
+            all_departments=all_departments,
+            source=ReportEvaluationSource.DEPARTMENT_HEAD,
+        )
         return ReportAvailableSourcesResponse(
-            combined=await self._runs_have_scope_data(
-                runs=matching_runs,
-                user=user,
-                role_name=role_name,
-                scope=scope,
-                faculty_user_id=faculty_user_id,
-                department_id=department_id,
-                all_departments=all_departments,
-                source=None,
-            ),
-            students=await self._runs_have_scope_data(
-                runs=matching_runs,
-                user=user,
-                role_name=role_name,
-                scope=scope,
-                faculty_user_id=faculty_user_id,
-                department_id=department_id,
-                all_departments=all_departments,
-                source=ReportEvaluationSource.STUDENTS,
-            ),
-            department_head=await self._runs_have_scope_data(
-                runs=matching_runs,
-                user=user,
-                role_name=role_name,
-                scope=scope,
-                faculty_user_id=faculty_user_id,
-                department_id=department_id,
-                all_departments=all_departments,
-                source=ReportEvaluationSource.DEPARTMENT_HEAD,
-            ),
+            combined=combined_available,
+            students=students_available,
+            department_head=department_head_available,
         )
 
     async def get_available_subjects(
@@ -300,16 +303,14 @@ class EvaluationReportsService(FacultyDirectoryService):
                 all_departments=False,
                 source=None,
             )
+            if not available:
+                continue
             response_options.append(
                 ReportDepartmentOption(
                     value=str(department.department_id),
                     label=department.department_name,
-                    available=available,
-                    disabled_reason=(
-                        None
-                        if available
-                        else 'No completed evaluation data is available for this department.'
-                    ),
+                    available=True,
+                    disabled_reason=None,
                 )
             )
 
@@ -526,10 +527,29 @@ class EvaluationReportsService(FacultyDirectoryService):
                 role_name=role_name,
                 department_id=department_id,
             )
+        scoped_faculty_ids = [int(scope_faculty_id)] if scope_faculty_id is not None else None
+        if self._enum_matches(source, ReportEvaluationSource.COMBINED):
+            return (
+                await self._count_scope_responses(
+                    run=resolved.run,
+                    faculty_ids=scoped_faculty_ids,
+                    department_id=scope_department_id,
+                    evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+                    subject_id=None,
+                )
+            ) > 0 and (
+                await self._count_scope_responses(
+                    run=resolved.run,
+                    faculty_ids=scoped_faculty_ids,
+                    department_id=scope_department_id,
+                    evaluator_source=AnalysisResultEvaluatorSource.DEPARTMENT_HEAD,
+                    subject_id=None,
+                )
+            ) > 0
 
         response_count = await self._count_scope_responses(
             run=resolved.run,
-            faculty_ids=[int(scope_faculty_id)] if scope_faculty_id is not None else None,
+            faculty_ids=scoped_faculty_ids,
             department_id=scope_department_id,
             evaluator_source=self._analysis_source(source) if source is not None else None,
             subject_id=None,

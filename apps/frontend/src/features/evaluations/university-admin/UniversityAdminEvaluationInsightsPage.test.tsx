@@ -44,7 +44,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
   })
 
-  it('allows report entry without a preselected department and still locks university reports to the combined source', async () => {
+  it('allows report entry without a preselected department and keeps university report sources data-driven', async () => {
     installAnalysisResultsHandlers()
     mswServer.use(
       http.get(
@@ -143,13 +143,14 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     )
 
     await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    expect(await screen.findByRole('option', { name: 'Students' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    )
-    expect(screen.getByRole('option', { name: 'Dept. Head' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    const studentsOption = await screen.findByRole('option', { name: 'Students' })
+    const departmentHeadOption = screen.getByRole('option', { name: 'Dept. Head' })
+    expect(studentsOption).not.toHaveAttribute('aria-disabled', 'true')
+    expect(departmentHeadOption).not.toHaveAttribute('aria-disabled', 'true')
+
+    await user.click(studentsOption)
+    expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toHaveTextContent(
+      'Students',
     )
   })
 

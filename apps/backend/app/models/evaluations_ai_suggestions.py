@@ -74,7 +74,8 @@ class EvaluationAISuggestionRun(Base):
         ),
         nullable=False,
     )
-    period_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    period_id: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    timeframe_id: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
     analysis_run_id: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
     subject_id: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
     evaluator_source: Mapped[str] = mapped_column(String(32), nullable=False)

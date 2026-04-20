@@ -22,7 +22,6 @@ import {
   type UniversitySetupEnrollmentImportSession,
   type UniversitySetupEnrollmentTermSummary,
 } from '@/api/university-admin/enrollments'
-import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
@@ -71,8 +70,9 @@ import {
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
 import {
-  UNIVERSITY_SETUP_READINESS_QUERY_KEY,
   UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  ensureUniversitySetupReadinessItem,
+  getCachedUniversitySetupReadinessItem,
 } from '@/features/university-setup/query-defaults'
 import { useDebouncedValue } from '@/hooks/use-debounce'
 import { cn } from '@/lib/utils'
@@ -286,6 +286,9 @@ export default function EnrollmentsPage(): JSX.Element {
   const [isDragging, setIsDragging] = useState(false)
   const [importState, setImportState] = useState<ImportState>(emptyImportState)
   const [backgroundImportSessionId, setBackgroundImportSessionId] = useState<number | null>(null)
+  const [enrollmentsReadiness, setEnrollmentsReadiness] = useState(() =>
+    getCachedUniversitySetupReadinessItem(queryClient, 'university_setup_enrollments'),
+  )
 
   const selectedTermId = selectedTerm?.schoolTermId ?? null
   const termListQueryKey = useMemo(
@@ -311,12 +314,6 @@ export default function EnrollmentsPage(): JSX.Element {
       }),
     placeholderData: keepPreviousData,
     ...UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
-  })
-
-  const readinessQuery = useQuery({
-    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
-    queryFn: getUniversitySetupReadiness,
-    refetchOnWindowFocus: true,
   })
 
   const termDetailQuery = useQuery({
@@ -412,12 +409,6 @@ export default function EnrollmentsPage(): JSX.Element {
       shouldShowUniversitySetupImportReviewSurface(importSessionQuery.data),
   })
 
-  const enrollmentsReadiness = useMemo(
-    () =>
-      readinessQuery.data?.items.find((item) => item.view === 'university_setup_enrollments') ??
-      null,
-    [readinessQuery.data?.items],
-  )
   const enrollmentsBlockedReason =
     enrollmentsReadiness?.status === 'blocked' ? enrollmentsReadiness.message : null
 
@@ -452,8 +443,7 @@ export default function EnrollmentsPage(): JSX.Element {
     [importIssueSummaryQuery.data?.rows],
   )
 
-  const isEnrollmentsBootstrapPending =
-    readinessQuery.isLoading || (termsQuery.isLoading && termsQuery.data == null)
+  const isEnrollmentsBootstrapPending = termsQuery.isLoading && termsQuery.data == null
   const importActionDisabled = isEnrollmentsBootstrapPending || enrollmentsBlockedReason != null
 
   const importHasBlockingErrors =
@@ -519,9 +509,30 @@ export default function EnrollmentsPage(): JSX.Element {
     setIsDragging(false)
   }
 
+  async function ensureEnrollmentsImportReady(): Promise<boolean> {
+    try {
+      const readiness = await ensureUniversitySetupReadinessItem(
+        queryClient,
+        'university_setup_enrollments',
+      )
+      setEnrollmentsReadiness(readiness)
+      if (readiness?.status === 'blocked') {
+        toast.error(readiness.message)
+        return false
+      }
+      return true
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, 'Unable to check enrollment prerequisites.'))
+      return false
+    }
+  }
+
   async function openImportDialog(): Promise<void> {
     if (importState.file != null || importState.sessionId != null) {
       setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    if (!(await ensureEnrollmentsImportReady())) {
       return
     }
     try {

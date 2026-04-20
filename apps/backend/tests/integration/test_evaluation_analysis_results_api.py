@@ -1379,7 +1379,12 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert university_dashboard.status_code == 200, university_dashboard.text
     university_dashboard_body = university_dashboard.json()
-    assert len(university_dashboard_body['available_departments']) == 2
+    assert university_dashboard_body['available_departments'] == [
+        {
+            'department_id': analysis_result_seed.faculty_context.user.department_id,
+            'department_name': 'Result Analytics',
+        }
+    ]
     assert university_dashboard_body['summary']['response_count'] == 2
 
 
@@ -1416,6 +1421,7 @@ async def test_faculty_directory_list_is_scoped_and_uses_latest_period_ordering(
         if item['faculty_id'] == analysis_result_seed.other_faculty_context.user.school_id
     )
     assert faculty_item['latest_evaluation_period'] == {
+        'timeframe_id': analysis_result_seed.single_source_timeframe_id,
         'period_id': analysis_result_seed.single_source_period_id,
         'academic_year_id': faculty_item['latest_evaluation_period']['academic_year_id'],
         'semester_id': faculty_item['latest_evaluation_period']['semester_id'],
@@ -2846,6 +2852,7 @@ async def test_department_head_ai_suggestions_saved_runs_support_scope_filters_a
             university_id=int(analysis_result_seed.university.id),
             scope_mode=SavedRunScopeMode.SELF,
             period_id=analysis_result_seed.completed_period_id,
+            timeframe_id=period_meta.timeframe_id,
             analysis_run_id=int(period_meta.run_id or 0),
             subject_id=None,
             evaluator_source=AnalysisResultEvaluatorSource.COMBINED,

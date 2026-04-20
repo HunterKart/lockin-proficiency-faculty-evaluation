@@ -15,7 +15,6 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { getUniversitySetupReadiness } from '@/api/university-admin/university-setup-imports'
 import {
   analyzeHistoricalEvaluationsImport,
   applyHistoricalEvaluationsImport,
@@ -87,8 +86,9 @@ import {
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
 import {
-  UNIVERSITY_SETUP_READINESS_QUERY_KEY,
   UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS,
+  ensureUniversitySetupReadinessItem,
+  getCachedUniversitySetupReadinessItem,
 } from '@/features/university-setup/query-defaults'
 import { cn } from '@/lib/utils'
 
@@ -651,11 +651,9 @@ export default function HistoricalDataPage(): JSX.Element {
   const searchImportSessionId = parseImportSessionId(location.search)
   const schedulingTemplatesQuery = useAssignmentSchedulingTemplates()
   const academicTermsQuery = useAcademicTerms({ includeInactive: true })
-  const readinessQuery = useQuery({
-    queryKey: UNIVERSITY_SETUP_READINESS_QUERY_KEY,
-    queryFn: getUniversitySetupReadiness,
-    refetchOnWindowFocus: true,
-  })
+  const [historicalReadiness, setHistoricalReadiness] = useState(() =>
+    getCachedUniversitySetupReadinessItem(queryClient, 'university_setup_historical_data'),
+  )
   const majorDepartmentsQuery = useQuery({
     queryKey: [...QUERY_KEY, 'major-departments'],
     queryFn: () =>
@@ -700,12 +698,6 @@ export default function HistoricalDataPage(): JSX.Element {
   const archiveGroups = useMemo(
     () => archivesQuery.data?.groups ?? [],
     [archivesQuery.data?.groups],
-  )
-  const historicalReadiness = useMemo(
-    () =>
-      readinessQuery.data?.items.find((item) => item.view === 'university_setup_historical_data') ??
-      null,
-    [readinessQuery.data?.items],
   )
   const historicalBlockedReason =
     historicalReadiness?.status === 'blocked' ? historicalReadiness.message : null
@@ -1400,6 +1392,24 @@ export default function HistoricalDataPage(): JSX.Element {
     },
   })
 
+  async function ensureHistoricalImportReady(): Promise<boolean> {
+    try {
+      const readiness = await ensureUniversitySetupReadinessItem(
+        queryClient,
+        'university_setup_historical_data',
+      )
+      setHistoricalReadiness(readiness)
+      if (readiness?.status === 'blocked') {
+        toast.error(readiness.message)
+        return false
+      }
+      return true
+    } catch (error) {
+      toast.error(resolveApiErrorMessage(error, 'Unable to check historical import prerequisites.'))
+      return false
+    }
+  }
+
   async function openImportDialog(): Promise<void> {
     if (
       importState.file != null ||
@@ -1413,6 +1423,9 @@ export default function HistoricalDataPage(): JSX.Element {
       importState.departmentHeadTemplateId !== ''
     ) {
       setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    if (!(await ensureHistoricalImportReady())) {
       return
     }
     try {

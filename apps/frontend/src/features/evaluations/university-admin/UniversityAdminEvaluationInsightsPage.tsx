@@ -370,13 +370,25 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   }, [availableDepartments, selectionState.departmentId])
 
   useEffect(() => {
-    if (selectionState.scope === 'university' && reportState.evaluatorSource !== 'combined') {
+    const availableSources = reportQuery.data?.evaluator_source.available ?? []
+    const validValues = new Set(
+      availableSources.map((source) => {
+        if (source === 'student') {
+          return 'students'
+        }
+        if (source === 'department_head') {
+          return 'dept_head'
+        }
+        return 'combined'
+      }),
+    )
+    if (validValues.size > 0 && !validValues.has(reportState.evaluatorSource)) {
       setReportState((current) => ({
         ...current,
-        evaluatorSource: 'combined',
+        evaluatorSource: Array.from(validValues)[0] as AnalysisResultUiEvaluatorSource,
       }))
     }
-  }, [reportState.evaluatorSource, selectionState.scope])
+  }, [reportQuery.data?.evaluator_source.available, reportState.evaluatorSource])
 
   const selectedDepartment = useMemo(
     () =>
@@ -924,13 +936,16 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       selectionState.scope === 'department'
         ? (selectedDepartment?.department_name ?? 'Select Department')
         : 'University-wide Evaluation Results'
-    const evaluatorSourceOptions =
-      selectionState.scope === 'university'
-        ? ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.map((option) => ({
-            ...option,
-            disabled: option.value !== 'combined',
-          }))
-        : ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS
+    const availableSources = reportQuery.data?.evaluator_source.available ?? []
+    const evaluatorSourceOptions = ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => {
+      if (option.value === 'students') {
+        return availableSources.includes('student')
+      }
+      if (option.value === 'dept_head') {
+        return availableSources.includes('department_head')
+      }
+      return availableSources.includes('combined')
+    })
     const showReportLoading =
       profileQuery.isPending || (reportQueryEnabled && reportQuery.isPending)
     const showReportError = reportQueryEnabled && reportQuery.error != null

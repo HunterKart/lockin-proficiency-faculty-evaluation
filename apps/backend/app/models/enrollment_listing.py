@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, SmallInteger, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, SmallInteger, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -24,6 +24,16 @@ class EnrollmentListing(Base):
             'school_year_is_active',
             'school_year_end',
             'archived_at',
+        ),
+        Index(
+            'ix_enrollment_listing_university_term_sort',
+            'university_id',
+            'school_term_id',
+            'archived_at',
+            'edp_code',
+            'student_last_name',
+            'student_first_name',
+            'enrollment_id',
         ),
     )
 
@@ -64,4 +74,42 @@ class EnrollmentListing(Base):
     schedule_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
-__all__ = ['EnrollmentListing']
+class EnrollmentTermSummaryProjection(Base):
+    __tablename__ = 'enrollment_term_summary'
+    __table_args__ = (
+        Index(
+            'ix_enrollment_term_summary_university_scope',
+            'university_id',
+            'school_year_is_active',
+            'school_year_end',
+            'school_year_start',
+        ),
+    )
+
+    school_term_id: Mapped[int] = mapped_column(
+        SQLBigInt,
+        ForeignKey('school_terms.id', ondelete='CASCADE'),
+        primary_key=True,
+    )
+    university_id: Mapped[int] = mapped_column(nullable=False, index=True)
+    academic_term_label: Mapped[str] = mapped_column(String(64), nullable=False)
+    school_year_is_active: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    school_year_start: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    school_year_end: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    semester_label: Mapped[str] = mapped_column(String(32), nullable=False)
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    student_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    subject_offering_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    active_record_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    archived_record_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    last_record_added_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_record_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+
+__all__ = ['EnrollmentListing', 'EnrollmentTermSummaryProjection']

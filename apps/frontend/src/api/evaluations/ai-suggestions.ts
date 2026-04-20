@@ -39,7 +39,8 @@ export type DepartmentHeadAISuggestionsScopeMetadata = {
 
 export type DepartmentHeadAISuggestionsGeneratePayload = {
   scope: DepartmentHeadAISuggestionScopeMode
-  period_id: number
+  period_id?: number
+  timeframe_id?: number
   faculty_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
   confirm_regenerate?: boolean
@@ -47,7 +48,8 @@ export type DepartmentHeadAISuggestionsGeneratePayload = {
 
 export type DepartmentHeadAISuggestionsReadinessParams = {
   scope: DepartmentHeadAISuggestionScopeMode
-  period_id: number
+  period_id?: number
+  timeframe_id?: number
   faculty_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
@@ -79,13 +81,15 @@ export type FacultyAISuggestionsScopeMetadata = {
 }
 
 export type FacultyAISuggestionsReadinessParams = {
-  period_id: number
+  period_id?: number
+  timeframe_id?: number
   subject_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
 export type FacultyAISuggestionsGeneratePayload = {
-  period_id: number
+  period_id?: number
+  timeframe_id?: number
   subject_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
   confirm_regenerate?: boolean

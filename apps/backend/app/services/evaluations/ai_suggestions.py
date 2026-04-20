@@ -435,10 +435,17 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
         super().__init__(session=session, settings=settings)
         self._generator = generator or GeminiAISuggestionsService.from_settings(settings=settings)
 
-    async def _resolve_period_meta(self, *, university_id: int, period_id: int):
+    async def _resolve_period_meta(
+        self,
+        *,
+        university_id: int,
+        period_id: int | None,
+        timeframe_id: int | None,
+    ):
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
             period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         return self._build_period_metadata(resolved=resolved), resolved
 
@@ -619,7 +626,8 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
         generated_for_user_id: int,
         university_id: int,
         scope_mode: SavedRunScopeMode,
-        period_id: int,
+        period_id: int | None,
+        timeframe_id: int | None,
         analysis_run_id: int,
         subject_id: int | None,
         evaluator_source: AnalysisResultEvaluatorSource,
@@ -651,6 +659,7 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
             actor_role=actor_role,
             scope_mode=scope_mode,
             period_id=period_id,
+            timeframe_id=timeframe_id,
             analysis_run_id=analysis_run_id,
             subject_id=subject_id,
             evaluator_source=evaluator_source.value,
@@ -1185,6 +1194,7 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             payload=DepartmentHeadAISuggestionsReadinessRequest(
                 scope=payload.scope,
                 period_id=payload.period_id,
+                timeframe_id=payload.timeframe_id,
                 faculty_id=payload.faculty_id,
                 evaluator_source=payload.evaluator_source,
             ),
@@ -1208,7 +1218,10 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
                 'generated_by_user_id': int(user.id),
                 'generated_for_user_id': int(target_user.id),
                 'scope_mode': payload.scope.value,
-                'period_id': int(payload.period_id),
+                'period_id': int(payload.period_id) if payload.period_id is not None else None,
+                'timeframe_id': (
+                    int(payload.timeframe_id) if payload.timeframe_id is not None else None
+                ),
                 'analysis_run_id': int(resolved.run.id),
                 'subject_id': None,
                 'evaluator_source': payload.evaluator_source.value,
@@ -1261,7 +1274,10 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             ),
             metadata={
                 'target_user_id': int(target_user.id),
-                'period_id': int(payload.period_id),
+                'period_id': int(payload.period_id) if payload.period_id is not None else None,
+                'timeframe_id': (
+                    int(payload.timeframe_id) if payload.timeframe_id is not None else None
+                ),
                 'scope_mode': payload.scope.value,
                 'evaluator_source': payload.evaluator_source.value,
             },
@@ -1271,7 +1287,7 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             period=period_meta,
             respondent_count=respondent_count,
             filter_context_label=filter_context_label,
-            evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+            evaluator_source=readiness.evaluator_source,
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             suggestion_result=suggestion_result,
         )
@@ -1281,7 +1297,8 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             generated_for_user_id=int(target_user.id),
             university_id=int(user.university_id),
             scope_mode=SavedRunScopeMode(payload.scope.value),
-            period_id=int(payload.period_id),
+            period_id=int(payload.period_id) if payload.period_id is not None else None,
+            timeframe_id=int(payload.timeframe_id) if payload.timeframe_id is not None else None,
             analysis_run_id=int(resolved.run.id),
             subject_id=None,
             evaluator_source=payload.evaluator_source,
@@ -1316,6 +1333,7 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         period_meta, resolved = await self._resolve_period_meta(
             university_id=user.university_id,
             period_id=payload.period_id,
+            timeframe_id=payload.timeframe_id,
         )
         filter_context_label = self._build_filter_context_label(
             scope=payload.scope,
@@ -1334,13 +1352,25 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         filter_context_label: str,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> DepartmentHeadAISuggestionsReadinessResponse:
+        available_evaluator_sources: list[AnalysisResultEvaluatorSource] = []
+        if period_meta.timeframe_id is not None:
+            available_evaluator_sources = await self._available_evaluator_sources_for_selection(
+                selection=await self._resolve_selection_for_university(
+                    university_id=target_user.university_id,
+                    timeframe_id=int(period_meta.timeframe_id),
+                ),
+                faculty_ids=[int(target_user.id)],
+            )
         if resolved.run is None:
             return DepartmentHeadAISuggestionsReadinessResponse(
                 scope=scope,
                 period=period_meta,
                 respondent_count=0,
                 filter_context_label=filter_context_label,
-                evaluator_source=AnalysisResultEvaluatorSourceState(selected=evaluator_source),
+                evaluator_source=self._build_evaluator_source_state(
+                    evaluator_source,
+                    available=available_evaluator_sources,
+                ),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
                     reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
@@ -1361,7 +1391,10 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
                 period=period_meta,
                 respondent_count=0,
                 filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                evaluator_source=self._build_evaluator_source_state(
+                    evaluator_source,
+                    available=available_evaluator_sources,
+                ),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
             )
 
@@ -1382,7 +1415,10 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
                 period=period_meta,
                 respondent_count=max(respondent_count, 0),
                 filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                evaluator_source=self._build_evaluator_source_state(
+                    evaluator_source,
+                    available=available_evaluator_sources,
+                ),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
             )
 
@@ -1391,7 +1427,10 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             period=period_meta,
             respondent_count=respondent_count,
             filter_context_label=filter_context_label,
-            evaluator_source=self._build_evaluator_source_state(evaluator_source),
+            evaluator_source=self._build_evaluator_source_state(
+                evaluator_source,
+                available=available_evaluator_sources,
+            ),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
         )
 
@@ -1567,6 +1606,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             user=user,
             payload=FacultyAISuggestionsReadinessRequest(
                 period_id=payload.period_id,
+                timeframe_id=payload.timeframe_id,
                 subject_id=payload.subject_id,
                 evaluator_source=payload.evaluator_source,
             ),
@@ -1591,7 +1631,10 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
                 'generated_by_user_id': int(user.id),
                 'generated_for_user_id': int(user.id),
                 'scope_mode': AISuggestionScopeMode.SELF.value,
-                'period_id': int(payload.period_id),
+                'period_id': int(payload.period_id) if payload.period_id is not None else None,
+                'timeframe_id': (
+                    int(payload.timeframe_id) if payload.timeframe_id is not None else None
+                ),
                 'analysis_run_id': int(resolved.run.id),
                 'subject_id': int(selected_subject.subject_id) if selected_subject else None,
                 'evaluator_source': payload.evaluator_source.value,
@@ -1649,7 +1692,10 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             ),
             metadata={
                 'target_user_id': int(user.id),
-                'period_id': int(payload.period_id),
+                'period_id': int(payload.period_id) if payload.period_id is not None else None,
+                'timeframe_id': (
+                    int(payload.timeframe_id) if payload.timeframe_id is not None else None
+                ),
                 'scope_mode': AISuggestionScopeMode.SELF.value,
                 'subject_id': int(selected_subject.subject_id) if selected_subject else None,
                 'evaluator_source': payload.evaluator_source.value,
@@ -1661,7 +1707,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             selected_subject=selected_subject,
             respondent_count=respondent_count,
             filter_context_label=filter_context_label,
-            evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
+            evaluator_source=readiness.evaluator_source,
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
             suggestion_result=suggestion_result,
         )
@@ -1671,7 +1717,8 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             generated_for_user_id=int(user.id),
             university_id=int(user.university_id),
             scope_mode=SavedRunScopeMode.SELF,
-            period_id=int(payload.period_id),
+            period_id=int(payload.period_id) if payload.period_id is not None else None,
+            timeframe_id=int(payload.timeframe_id) if payload.timeframe_id is not None else None,
             analysis_run_id=int(resolved.run.id),
             subject_id=int(selected_subject.subject_id) if selected_subject else None,
             evaluator_source=payload.evaluator_source,
@@ -1704,11 +1751,13 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         period_meta, resolved = await self._resolve_period_meta(
             university_id=user.university_id,
             period_id=payload.period_id,
+            timeframe_id=payload.timeframe_id,
         )
         selected_subject = await self._resolve_selected_subject(
             university_id=user.university_id,
             faculty_id=int(user.id),
             period_id=payload.period_id,
+            timeframe_id=payload.timeframe_id,
             subject_id=payload.subject_id,
         )
         if payload.subject_id is not None and selected_subject is None:
@@ -1734,6 +1783,18 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         filter_context_label: str,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> FacultyAISuggestionsReadinessResponse:
+        available_evaluator_sources: list[AnalysisResultEvaluatorSource] = []
+        if period_meta.timeframe_id is not None:
+            available_evaluator_sources = await self._available_evaluator_sources_for_selection(
+                selection=await self._resolve_selection_for_university(
+                    university_id=user.university_id,
+                    timeframe_id=int(period_meta.timeframe_id),
+                ),
+                faculty_ids=[int(user.id)],
+                subject_id=int(selected_subject.subject_id)
+                if selected_subject is not None
+                else None,
+            )
         if resolved.run is None:
             return FacultyAISuggestionsReadinessResponse(
                 scope=scope,
@@ -1741,7 +1802,10 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
                 selected_subject=selected_subject,
                 respondent_count=0,
                 filter_context_label=filter_context_label,
-                evaluator_source=AnalysisResultEvaluatorSourceState(selected=evaluator_source),
+                evaluator_source=self._build_evaluator_source_state(
+                    evaluator_source,
+                    available=available_evaluator_sources,
+                ),
                 empty_state=AnalysisResultEmptyState(
                     is_empty=True,
                     reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
@@ -1760,7 +1824,10 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
                 selected_subject=selected_subject,
                 respondent_count=0,
                 filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                evaluator_source=self._build_evaluator_source_state(
+                    evaluator_source,
+                    available=available_evaluator_sources,
+                ),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
             )
 
@@ -1786,7 +1853,10 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
                 selected_subject=selected_subject,
                 respondent_count=max(respondent_count, 0),
                 filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                evaluator_source=self._build_evaluator_source_state(
+                    evaluator_source,
+                    available=available_evaluator_sources,
+                ),
                 empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
             )
 
@@ -1796,7 +1866,10 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             selected_subject=selected_subject,
             respondent_count=respondent_count,
             filter_context_label=filter_context_label,
-            evaluator_source=self._build_evaluator_source_state(evaluator_source),
+            evaluator_source=self._build_evaluator_source_state(
+                evaluator_source,
+                available=available_evaluator_sources,
+            ),
             empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
         )
 
@@ -1805,7 +1878,8 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         *,
         university_id: int,
         faculty_id: int,
-        period_id: int,
+        period_id: int | None,
+        timeframe_id: int | None,
         subject_id: int | None,
     ) -> AnalysisSubjectOption | None:
         if subject_id is None:
@@ -1813,6 +1887,7 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         resolved = await self._resolve_run_for_university(
             university_id=university_id,
             period_id=period_id,
+            timeframe_id=timeframe_id,
         )
         subject_options = await self._subject_options_for_faculty_period(
             resolved=resolved,

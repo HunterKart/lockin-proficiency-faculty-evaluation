@@ -468,19 +468,17 @@ function scopeHasAvailableTimeframe(
 function buildSourceOptions(
   availability: ReportAvailableSourcesResponse | undefined,
 ): Array<SegmentedOption<ReportEvaluationSource>> {
-  return (Object.keys(SOURCE_LABELS) as ReportEvaluationSource[]).map((value) => {
-    const available = availability ? availability[value] : false
-    return {
+  if (!availability) {
+    return []
+  }
+  return (Object.keys(SOURCE_LABELS) as ReportEvaluationSource[])
+    .filter((value) => availability[value])
+    .map((value) => ({
       value,
       label: SOURCE_LABELS[value],
-      disabled: availability ? !available : true,
-      disabledReason: availability
-        ? available
-          ? undefined
-          : 'No data is available for this source in the selected timeframe.'
-        : 'Loading available sources.',
-    }
-  })
+      disabled: false,
+      disabledReason: undefined,
+    }))
 }
 
 function getAutoSelectableSource(
@@ -502,8 +500,8 @@ function buildDepartmentOptions(
     value: department.value,
     label: department.label,
     departmentHead: '',
-    disabled: !department.available,
-    disabledReason: department.disabled_reason ?? undefined,
+    disabled: false,
+    disabledReason: undefined,
   }))
 }
 
