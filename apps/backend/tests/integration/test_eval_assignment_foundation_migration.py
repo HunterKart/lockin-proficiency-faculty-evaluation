@@ -1022,7 +1022,9 @@ def test_eval_assignment_guardrails_upgrade_normalizes_and_backfills(tmp_path) -
             )
 
 
-def test_eval_assignment_guardrails_upgrade_rejects_unsupported_legacy_periods(tmp_path) -> None:
+def test_eval_assignment_guardrails_upgrade_rejects_unsupported_legacy_periods(
+    tmp_path,
+) -> None:
     db_url = f'sqlite:///{tmp_path / "eval_assignment_guardrails_invalid.db"}'
     engine = sa.create_engine(db_url)
     _create_post_0030_schema(engine)
@@ -1035,7 +1037,9 @@ def test_eval_assignment_guardrails_upgrade_rejects_unsupported_legacy_periods(t
         )
 
 
-def test_eval_assignment_guardrails_preserves_inactive_current_tenant_years(tmp_path) -> None:
+def test_eval_assignment_guardrails_preserves_inactive_current_tenant_years(
+    tmp_path,
+) -> None:
     db_url = f'sqlite:///{tmp_path / "eval_assignment_guardrails_inactive_current.db"}'
     engine = sa.create_engine(db_url)
     _create_post_0030_schema(engine)
@@ -1072,7 +1076,9 @@ def test_eval_assignment_guardrails_preserves_inactive_current_tenant_years(tmp_
     }
 
 
-def test_eval_execution_foundation_upgrade_backfills_offering_subject_metadata(tmp_path) -> None:
+def test_eval_execution_foundation_upgrade_backfills_offering_subject_metadata(
+    tmp_path,
+) -> None:
     db_url = f'sqlite:///{tmp_path / "eval_execution_foundation.db"}'
     engine = sa.create_engine(db_url)
     _create_pre_0033_execution_schema(engine)
@@ -1171,7 +1177,9 @@ def test_subject_offering_cutover_upgrade_requires_complete_offering_owned_metad
         )
 
 
-def test_subject_offering_cutover_upgrade_drops_legacy_subject_owned_fields(tmp_path) -> None:
+def test_subject_offering_cutover_upgrade_drops_legacy_subject_owned_fields(
+    tmp_path,
+) -> None:
     db_url = f'sqlite:///{tmp_path / "subject_offering_cutover_ready.db"}'
     engine = sa.create_engine(db_url)
     _create_pre_0033_execution_schema(engine)

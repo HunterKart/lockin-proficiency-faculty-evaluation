@@ -26,15 +26,14 @@ Across all operating systems, you’ll need:
 - **Docker Desktop** – to run MySQL, Redis, backend, frontend, and worker in containers.
 - **A POSIX shell + `make`** – to run the `Makefile` commands.
 
-After installing these tools, your day‑to‑day workflow will look like:
+After installing these tools, the usual happy path is:
 
 1. Open a terminal (WSL2, macOS Terminal, or similar).
 2. Go to the project folder.
-3. Run `make bootstrap` once after cloning (or `make setup` later when dependencies change).
-4. Run:
-   - `make dev-backend` for the FastAPI dev server, and
-   - `make dev-frontend` for the Vite dev server, **or**
-   - `make up` to run the full dev stack in Docker.
+3. Run `make bootstrap` once after cloning.
+4. Run `make dc-start` to build, start, and migrate the Docker dev stack.
+5. Later, when host dependencies change, rerun `make setup` instead of redoing the whole bootstrap flow.
+6. Use `make dev-backend` and `make dev-frontend` only when you want host-local dev servers after bootstrap.
 
 ---
 
@@ -258,13 +257,31 @@ We’ll use `nvm` (Node Version Manager) to install and manage Node versions.
      - Install the locked backend spaCy pipeline and cache the remaining keyphrase runtime assets used by `IP-6b`.
      - Install frontend dependencies from the committed `package-lock.json` via `npm ci`.
 
-4. **Start the Docker dev stack (databases + backend + optional frontend)**
+4. **Start the Docker dev stack**
 
    ```bash
    make dc-start
    ```
 
-   - This runs `make build`, `make up`, and `make migrate-dc` in sequence.
+   - This is the recommended one-command start path after `make bootstrap`.
+   - It runs `make build`, `make up`, and `make migrate-dc` in sequence.
+
+5. **Rerun only what changed later**
+
+   - If host dependencies changed, rerun:
+     ```bash
+     make setup
+     ```
+   - If only env files drifted, rerun:
+     ```bash
+     make env-bootstrap
+     ```
+   - If only Docker images are stale, rerun:
+     ```bash
+     make build
+     make up
+     make migrate-dc
+     ```
 
 You are now ready to develop. See **Section 6 (Post‑Setup Workflow)** for everyday commands.
 
@@ -351,7 +368,7 @@ If you want Python locally (for small scripts, etc.):
 
    - It should show `Python 3.12.10` or similar.
 
-> Note: The backend’s dev requirements include Linux‑only CUDA packages (`nvidia-*`), which may not install on native Windows. For full backend work, prefer **WSL2** or **Docker‑only backend**.
+> Note: Native Windows backend work is still best done through **WSL2** or **Docker-only backend** because the repo’s primary backend workflow assumes a POSIX shell, Docker Compose, and repo-local Linux/WSL-friendly tooling.
 
 ### 4.5 Clone the Repository on Windows
 
@@ -379,13 +396,15 @@ From the project root (`C:\dev\lockin-proficiency-faculty-evaluation`):
 1. **Start the dev stack**
 
    ```powershell
-   docker compose -f infra/docker-compose.dev.yml up --build
+   docker compose -f infra/docker-compose.dev.yml build
+   docker compose -f infra/docker-compose.dev.yml up -d
    ```
 
    - This will:
-     - Build and start MySQL, Redis, `worker`, `analysis-worker`, `analysis-ml-worker`, the backend, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
+     - Build the MySQL image plus one reusable backend image for `backend`, `worker`, `import-worker`, `analysis-worker`, and `analysis-ml-worker`.
+     - Start MySQL, Redis, the backend, all worker services, and a Node container for the frontend dev server (see `infra/docker-compose.dev.yml`).
      - Start the checked-in lifecycle worker with scheduler support through `python scripts/run_rq_worker.py --with-scheduler email default`, which is required for Evaluation Assignment lifecycle automation.
-     - Start the dedicated `analysis` and `analysis-ml` workers used by the analysis pipeline through the same worker bootstrap script. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local KeyBERT/spaCy assets are unavailable.
+     - Start the dedicated `imports`, `analysis`, and `analysis-ml` workers with scheduler support through the same worker bootstrap script so delayed cleanup jobs and retry intervals keep draining. The `analysis-ml-worker` still fails fast during startup if the staged sentiment release or local spaCy keyphrase-runtime assets are unavailable.
      - Apply worker-only Redis hardening from `RQ_WORKER_*` env vars without changing the backend app's normal Redis client behavior.
 
 2. **Apply DB migrations inside Docker**
@@ -407,7 +426,7 @@ You can run the frontend **either** inside Docker (already covered) **or** on yo
 1. Open a new PowerShell and go to the frontend folder:
 
    ```powershell
-   cd C:\dev\lockin-proficiency-faculty-evaluation\frontend
+   cd C:\dev\lockin-proficiency-faculty-evaluation\apps\frontend
    ```
 
 2. Install dependencies:
@@ -628,7 +647,9 @@ Steps:
 2. Open `apps/backend/.env` in your editor and review values such as:
    - `DATABASE_URL`
    - `ALEMBIC_DATABASE_URL`
+   - `DB_POOL_*`
    - `REDIS_*`
+   - `RQ_WORKER_REDIS_URL` (optional; leave unset to reuse `REDIS_URL`)
    - `CORS_ORIGINS`
    - `FRONTEND_BASE_URL`
 
@@ -673,8 +694,10 @@ Steps:
    [ -f infra/.env ] || cp infra/.env.example infra/.env
    ```
 2. For Dokploy deployments, use:
-   - `infra/dokploy-env-strat/project.env.example` for Dokploy Project variables.
+   - `infra/dokploy-env-strat/project.env.example` for Dokploy Project variables,
+     including shared runtime defaults like `DB_POOL_*`.
    - `infra/dokploy-env-strat/environment.production.env.example` or `infra/dokploy-env-strat/environment.staging.env.example` for the matching Environment variables.
+     `RQ_WORKER_REDIS_URL` is optional there; leave it blank to reuse `REDIS_URL`.
    - `infra/dokploy-env-strat/service-vars.env.example` for the Dokploy service/app variable mappings that reference `${{project.KEY}}` and `${{environment.KEY}}`.
    - Fill in actual secrets only inside Dokploy or another private secret store.
 
@@ -701,7 +724,7 @@ This repository now treats `apps/backend` + `apps/frontend` as the standard layo
 
 Once tools and dependencies are installed, daily development on **WSL2 Ubuntu** or **macOS** (and inside Docker on Windows) looks like this:
 
-### 6.1 Start Backend Dev Server (local FastAPI)
+### 7.1 Start Backend Dev Server (local FastAPI)
 
 In your terminal:
 
@@ -716,7 +739,7 @@ make dev-backend
 
 Visit: <http://localhost:8000/docs> for the interactive API docs.
 
-### 6.2 Start Frontend Dev Server
+### 7.2 Start Frontend Dev Server
 
 In another terminal window:
 
@@ -729,18 +752,26 @@ make dev-frontend
 
 Visit: <http://localhost:5173>.
 
-### 6.3 Run the Full Docker Dev Stack
+### 7.3 Run the Full Docker Dev Stack
 
 ```bash
 cd lockin-proficiency-faculty-evaluation
-make up
+make dc-start
 ```
 
-- This builds and starts:
+- Recommended after bootstrap because it builds, starts, and migrates in one step.
+- If images are already current and you only need containers back up, you can use:
+  ```bash
+  make up
+  ```
+- The Docker stack runs:
   - MySQL
   - Redis
   - Backend
-  - Worker
+  - `worker`
+  - `import-worker`
+  - `analysis-worker`
+  - `analysis-ml-worker`
   - Frontend (for dev, via Node container)
 
 To stop:
@@ -855,13 +886,13 @@ From the project root:
 
 ### 7.3 Backend Python dependencies fail on native Windows
 
-- If you see errors installing packages like `nvidia-cublas-cu12` or other `nvidia-*` packages on Windows:
-  - This is expected; these wheels are **Linux‑only**.
-  - Use:
+- If native Windows backend dependency sync or local backend scripts fail:
+  - Prefer:
     - **WSL2 Ubuntu** for backend dev, or
     - **Docker** (`infra/docker-compose.dev.yml`) for the backend and DB.
+  - The tracked backend setup and validation path is maintained primarily for WSL2/macOS/Linux and Docker-backed workflows.
 
-### 7.4 Ports Already in Use (8000, 5173, 3306, 6379)
+### 8.4 Ports Already in Use (8000, 5173, 3306, 6379)
 
 - If you see errors about ports being in use:
   - Check if you already have services running on those ports.
@@ -872,7 +903,7 @@ From the project root:
     ```
   - Or change the ports in your local environment if needed (see `Makefile` and compose files).
 
-### 7.5 Line Ending Issues (Windows)
+### 8.5 Line Ending Issues (Windows)
 
 - The project prefers `LF` line endings.
 - On Windows, configure Git to avoid converting line endings automatically:
@@ -880,6 +911,20 @@ From the project root:
   git config core.autocrlf input
   ```
 - This helps avoid noisy diffs when running formatters (Ruff, Prettier).
+
+### 8.6 Docker is slow or Docker Desktop shows very high memory usage
+
+- First, distinguish reserved WSL memory from live container usage.
+- Check the live containers with:
+  ```bash
+  docker stats --no-stream
+  ```
+- This repository already follows Docker's WSL performance guidance by assuming the repo lives in the Linux filesystem, such as `/home/<user>/code/...`, not under `/mnt/c/...`.
+- Docker Desktop can still show several gigabytes reserved for the shared WSL VM even when the live containers are using much less.
+- If WSL memory pressure is a problem on Windows, Docker recommends using WSL resource controls such as a `.wslconfig` limit and `autoMemoryReclaim`.
+- Official Docker guidance:
+  - WSL best practices: <https://docs.docker.com/desktop/features/wsl/best-practices/>
+  - Build context and `.dockerignore`: <https://docs.docker.com/build/building/context/>
 
 ---
 

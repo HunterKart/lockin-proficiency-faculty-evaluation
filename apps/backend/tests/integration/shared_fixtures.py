@@ -13,7 +13,9 @@ password_helper = PasswordHelper()
 
 
 @pytest.fixture
-async def geo_reference_records(db_session: AsyncSession) -> dict[str, dict[str, int | str]]:
+async def geo_reference_records(
+    db_session: AsyncSession,
+) -> dict[str, dict[str, int | str]]:
     philippines = Country(id=608, name='Philippines', iso2='PH')
     singapore = Country(id=702, name='Singapore', iso2='SG')
     db_session.add_all([philippines, singapore])
@@ -214,7 +216,7 @@ async def super_admin_user(
     user = await _create_user(
         db_session,
         university=university,
-        role=roles[RoleName.SUPER_ADMIN],
+        role=roles[RoleName.PLATFORM_ADMIN],
         username='super.admin',
         email='super.admin@example.edu',
         password=password,

@@ -71,6 +71,21 @@ class DepartmentHeadAISuggestionsGenerateRequest(BaseModel):
         return self
 
 
+class DepartmentHeadAISuggestionsReadinessRequest(BaseModel):
+    scope: AISuggestionScopeMode
+    period_id: int = Field(ge=1)
+    faculty_id: int | None = Field(default=None, ge=1)
+    evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
+
+    @model_validator(mode='after')
+    def validate_scope_fields(self) -> DepartmentHeadAISuggestionsReadinessRequest:
+        if self.scope == AISuggestionScopeMode.SELF and self.faculty_id is not None:
+            raise ValueError('faculty_id is not allowed when scope is self.')
+        if self.scope == AISuggestionScopeMode.FACULTY and self.faculty_id is None:
+            raise ValueError('faculty_id is required when scope is faculty.')
+        return self
+
+
 class DepartmentHeadAISuggestionsScopeMetadata(BaseModel):
     mode: AISuggestionScopeMode
     faculty_id: int
@@ -90,6 +105,15 @@ class DepartmentHeadAISuggestionsGenerateResponse(BaseModel):
     saved_suggestion: AISuggestionsSavedSuggestionRef | None = None
 
 
+class DepartmentHeadAISuggestionsReadinessResponse(BaseModel):
+    scope: DepartmentHeadAISuggestionsScopeMetadata
+    period: AnalysisResultPeriodMetadata
+    respondent_count: int = 0
+    filter_context_label: str
+    evaluator_source: AnalysisResultEvaluatorSourceState
+    empty_state: AnalysisResultEmptyState
+
+
 class DepartmentHeadAISuggestionFacultyOption(BaseModel):
     faculty_id: int
     faculty_name: str
@@ -104,6 +128,12 @@ class FacultyAISuggestionsGenerateRequest(BaseModel):
     subject_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
     confirm_regenerate: bool = False
+
+
+class FacultyAISuggestionsReadinessRequest(BaseModel):
+    period_id: int = Field(ge=1)
+    subject_id: int | None = Field(default=None, ge=1)
+    evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
 
 
 class FacultyAISuggestionsScopeMetadata(BaseModel):
@@ -124,6 +154,16 @@ class FacultyAISuggestionsGenerateResponse(BaseModel):
     empty_state: AnalysisResultEmptyState
     suggestion_result: AISuggestionResult | None = None
     saved_suggestion: AISuggestionsSavedSuggestionRef | None = None
+
+
+class FacultyAISuggestionsReadinessResponse(BaseModel):
+    scope: FacultyAISuggestionsScopeMetadata
+    period: AnalysisResultPeriodMetadata
+    selected_subject: AnalysisSubjectOption | None = None
+    respondent_count: int = 0
+    filter_context_label: str
+    evaluator_source: AnalysisResultEvaluatorSourceState
+    empty_state: AnalysisResultEmptyState
 
 
 class AISuggestionSavedRunSnapshot(BaseModel):

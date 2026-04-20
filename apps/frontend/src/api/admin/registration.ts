@@ -7,7 +7,7 @@ export type RegistrationStatus =
   | 'approved'
   | 'rejected'
   | 'archived'
-export type RegistrationQueryStatus = RegistrationStatus | 'all'
+export type RegistrationQueryStatus = RegistrationStatus | 'all' | 'in_review'
 export type RegistrationClaimStatus = 'unclaimed' | 'active' | 'expired'
 
 export interface RegistrationClaimSummary {

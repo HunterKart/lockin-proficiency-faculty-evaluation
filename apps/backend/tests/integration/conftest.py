@@ -12,7 +12,9 @@ from app.models.role import Role, RoleName
 from app.models.university import University
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.evaluation_assignment_workflow_support import build_evaluation_assignment_workflow
+from tests.evaluation_assignment_workflow_support import (
+    build_evaluation_assignment_workflow,
+)
 
 
 @pytest.fixture

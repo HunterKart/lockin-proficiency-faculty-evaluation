@@ -28,7 +28,11 @@ from app.db.session import get_session
 from app.models.user import User, UserStatus
 from app.models.user_preferences import ThemeMode, UserPreferences
 from app.models.verification_token import VerificationIntent, VerificationToken
-from app.schemas.auth import EmailChangeResponse, EmailChangeStartRequest, ForgotPasswordPolicyHints
+from app.schemas.auth import (
+    EmailChangeResponse,
+    EmailChangeStartRequest,
+    ForgotPasswordPolicyHints,
+)
 from app.schemas.user import UserRead, UserUpdate
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.email_change_policy import (
@@ -36,7 +40,10 @@ from app.services.auth.email_change_policy import (
     get_email_change_policy_service,
 )
 from app.services.auth.user_manager import UserManager, get_user_manager
-from app.services.queue import EmailEnqueueError, enqueue_email_change_verification_email
+from app.services.queue import (
+    EmailEnqueueError,
+    enqueue_email_change_verification_email,
+)
 from app.services.security.verification_provider import (
     TurnstileVerificationService,
     get_turnstile_verification_service,
@@ -283,7 +290,11 @@ async def initiate_email_change(
             await session.rollback()
             logger.warning(
                 'email_change.email_enqueue_failed',
-                extra={'user_id': user_id, 'reason': str(exc), 'request_id': request_id},
+                extra={
+                    'user_id': user_id,
+                    'reason': str(exc),
+                    'request_id': request_id,
+                },
             )
             return error_response(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -612,7 +623,11 @@ async def upload_profile_image(
             except Exception as exc:  # pragma: no cover - best-effort cleanup
                 logger.warning(
                     'profile_image.previous_remove_failed',
-                    extra={'user_id': user.id, 'path': str(existing_path), 'reason': str(exc)},
+                    extra={
+                        'user_id': user.id,
+                        'path': str(existing_path),
+                        'reason': str(exc),
+                    },
                 )
 
     target_path.write_bytes(raw)

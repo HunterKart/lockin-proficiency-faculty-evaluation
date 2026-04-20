@@ -85,7 +85,11 @@ export async function chooseStatusFilter(
 
 export async function getAccessCodeDetailButtons() {
   const table = await screen.findByRole('table', undefined, { timeout: 5000 })
-  return within(table).getAllByRole('button', { name: /view details for/i })
+  return await within(table).findAllByRole(
+    'button',
+    { name: /view details for/i },
+    { timeout: 5000 },
+  )
 }
 
 export async function openFirstAccessCodeDetails(

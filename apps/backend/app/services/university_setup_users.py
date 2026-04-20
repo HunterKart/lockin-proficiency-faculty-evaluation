@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import csv
+from collections.abc import Iterable
 from dataclasses import dataclass
 from io import StringIO
+from pathlib import Path
 from typing import Literal
 
 from fastapi import UploadFile
 from fastapi_users.password import PasswordHelper
-from sqlalchemy import Select, select
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
+from sqlalchemy import Select, distinct, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -17,30 +21,64 @@ from app.core.identifiers import (
     normalize_person_name,
     normalize_school_id,
 )
+from app.core.timezone import ensure_timezone, now
 from app.models.department import Department
 from app.models.program import Program
 from app.models.role import Role, RoleName
 from app.models.university import University
+from app.models.university_setup_import import (
+    UniversitySetupImportRow,
+    UniversitySetupImportRowStatus,
+    UniversitySetupImportSession,
+    UniversitySetupImportStatus,
+    UniversitySetupImportType,
+)
 from app.models.user import User, UserStatus
 from app.models.user_role import UserRole
 from app.schemas.university_setup_users import (
     UniversitySetupDepartmentOption,
+    UniversitySetupImportPagination,
     UniversitySetupProgramOption,
     UniversitySetupRoleOption,
     UniversitySetupUserCreateRequest,
     UniversitySetupUserMetaResponse,
     UniversitySetupUserRead,
-    UniversitySetupUsersImportAnalyzeResponse,
     UniversitySetupUsersImportApplyRequest,
     UniversitySetupUsersImportApplyResponse,
     UniversitySetupUsersImportDuplicateMatch,
+    UniversitySetupUsersImportLeadingZeroConflict,
     UniversitySetupUsersImportRowPreview,
+    UniversitySetupUsersImportSessionLookupResponse,
+    UniversitySetupUsersImportSessionResponse,
+    UniversitySetupUsersImportSessionRowsResponse,
     UniversitySetupUsersResponse,
     UniversitySetupUserUpdateRequest,
 )
-from app.services.university_setup_import_limits import get_university_setup_import_limit
+from app.services.enrollment_listing import EnrollmentListingSyncService
+from app.services.university_setup_import_limits import (
+    get_university_setup_import_limit,
+)
+from app.services.university_setup_import_notifications import (
+    create_import_outcome_notification,
+)
+from app.services.university_setup_imports import (
+    DISCARDABLE_IMPORT_STATUSES,
+    RETRYABLE_APPLY_STATUSES,
+    ImportReviewFilter,
+    UniversitySetupImportFileError,
+    UniversitySetupImportRowRecord,
+    UniversitySetupImportSessionService,
+    stage_import_upload,
+)
 
 PASSWORD_HELPER = PasswordHelper()
+# Import-created users start with password == generated username. Using the full
+# interactive-login Argon2 cost here makes large onboarding imports take many minutes.
+# This lower-cost Argon2 hash remains salted and verifiable, and the main auth
+# PasswordHelper upgrades it on the user's next successful password login.
+IMPORT_PASSWORD_HELPER = PasswordHelper(
+    PasswordHash((Argon2Hasher(time_cost=1, memory_cost=8192, parallelism=1),))
+)
 MANAGED_ROLE_NAMES = (
     RoleName.STUDENT.value,
     RoleName.FACULTY.value,
@@ -61,10 +99,22 @@ USER_IMPORT_HEADERS = [
     'last_name',
     'first_name',
     'middle_name',
-    'department_alias',
+    'department_code',
     'program_code',
-    'assign_as_department_head',
+    'mark_as_department_head',
 ]
+USER_IMPORT_HEADER_ALIASES = {
+    'role': 'role',
+    'school_id': 'school_id',
+    'last_name': 'last_name',
+    'first_name': 'first_name',
+    'middle_name': 'middle_name',
+    'department_code': 'department_code',
+    'department_alias': 'department_code',
+    'program_code': 'program_code',
+    'mark_as_department_head': 'mark_as_department_head',
+    'assign_as_department_head': 'mark_as_department_head',
+}
 
 
 @dataclass(slots=True)
@@ -84,6 +134,7 @@ class _UsersImportRow:
 class _UsersImportValidationResult:
     rows: list[UniversitySetupUsersImportRowPreview]
     duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch]
+    leading_zero_conflicts: list[UniversitySetupUsersImportLeadingZeroConflict]
     global_errors: list[str]
     rows_detected: int
     valid_rows: int
@@ -121,61 +172,105 @@ class UniversitySetupUsersService:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def list_users(self, *, university_id: int | None) -> UniversitySetupUsersResponse:
+    async def list_users(
+        self,
+        *,
+        university_id: int | None,
+        search_query: str = '',
+        role_filter: str = 'all',
+        department_filter: int | None = None,
+        page: int = 1,
+        page_size: int = 25,
+    ) -> UniversitySetupUsersResponse:
         if university_id is None:
             return UniversitySetupUsersResponse(
                 users=[],
                 meta=UniversitySetupUserMetaResponse(roles=[], departments=[], programs=[]),
+                pagination=_build_pagination(page=1, page_size=page_size, total_items=0),
             )
 
-        users_result = await self._session.execute(
-            self._user_entities_query(university_id=university_id)
+        base_filters = [
+            User.university_id == university_id,
+            User.status != UserStatus.INACTIVE,
+            Role.name.in_(MANAGED_ROLE_NAMES),
+        ]
+        normalized_query = search_query.strip()
+        if normalized_query:
+            pattern = f'%{normalized_query}%'
+            base_filters.append(
+                or_(
+                    User.school_id.ilike(pattern),
+                    User.username.ilike(pattern),
+                    User.first_name.ilike(pattern),
+                    User.last_name.ilike(pattern),
+                    func.concat(User.first_name, ' ', User.last_name).ilike(pattern),
+                    func.concat(User.last_name, ', ', User.first_name).ilike(pattern),
+                )
+            )
+        if role_filter != 'all':
+            normalized_role = role_filter.strip().lower()
+            if normalized_role not in MANAGED_ROLE_NAMES:
+                raise UniversitySetupUsersServiceError(
+                    status_code=400,
+                    code='ROLE_INVALID',
+                    message='Select a valid role filter.',
+                )
+            base_filters.append(Role.name == normalized_role)
+        if department_filter is not None:
+            base_filters.append(User.department_id == department_filter)
+
+        total_items = int(
+            await self._session.scalar(
+                select(func.count(distinct(User.id)))
+                .select_from(User)
+                .join(UserRole, UserRole.user_id == User.id)
+                .join(Role, Role.id == UserRole.role_id)
+                .where(*base_filters)
+            )
+            or 0
         )
-        users = [
-            self._serialize_user(user)
+        pagination = _build_pagination(page=page, page_size=page_size, total_items=total_items)
+        last_name_sort = func.min(User.last_name).label('last_name_sort')
+        first_name_sort = func.min(User.first_name).label('first_name_sort')
+        page_ids_result = await self._session.execute(
+            select(
+                User.id.label('user_id'),
+                last_name_sort,
+                first_name_sort,
+            )
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(*base_filters)
+            .group_by(User.id)
+            .order_by(last_name_sort.asc(), first_name_sort.asc(), User.id.asc())
+            .offset((pagination.page - 1) * pagination.page_size)
+            .limit(pagination.page_size)
+        )
+        page_ids = [row.user_id for row in page_ids_result.all()]
+        if not page_ids:
+            meta = await self._build_meta(university_id=university_id)
+            return UniversitySetupUsersResponse(users=[], meta=meta, pagination=pagination)
+
+        users_result = await self._session.execute(
+            self._user_entities_query(university_id=university_id).where(User.id.in_(page_ids))
+        )
+        users_by_id = {
+            user.id: self._serialize_user(user)
             for user in users_result.scalars().unique().all()
             if self._resolve_managed_role_name(user) is not None
-        ]
+        }
+        users = [users_by_id[user_id] for user_id in page_ids if user_id in users_by_id]
         meta = await self._build_meta(university_id=university_id)
-        return UniversitySetupUsersResponse(users=users, meta=meta)
+        return UniversitySetupUsersResponse(users=users, meta=meta, pagination=pagination)
 
     async def analyze_users_import(
         self,
         *,
         university_id: int | None,
+        created_by_user_id: int | None,
         file: UploadFile,
-    ) -> UniversitySetupUsersImportAnalyzeResponse:
-        if university_id is None:
-            return UniversitySetupUsersImportAnalyzeResponse(
-                rows_detected=0,
-                valid_rows=0,
-                warning_count=0,
-                error_count=1,
-                global_errors=['Your account is not linked to a university.'],
-            )
-
-        rows, global_errors = await _parse_users_import_file(file)
-        validation = await self._validate_users_import_rows(
-            university_id=university_id,
-            rows=rows,
-            global_errors=global_errors,
-        )
-        return UniversitySetupUsersImportAnalyzeResponse(
-            rows_detected=validation.rows_detected,
-            valid_rows=validation.valid_rows,
-            warning_count=validation.warning_count,
-            error_count=validation.error_count,
-            global_errors=validation.global_errors,
-            rows=validation.rows,
-            duplicate_matches=validation.duplicate_matches,
-        )
-
-    async def apply_users_import(
-        self,
-        *,
-        university_id: int | None,
-        payload: UniversitySetupUsersImportApplyRequest,
-    ) -> UniversitySetupUsersImportApplyResponse:
+        request_id: str | None = None,
+    ) -> UniversitySetupUsersImportSessionResponse:
         if university_id is None:
             raise UniversitySetupUsersServiceError(
                 status_code=400,
@@ -183,56 +278,527 @@ class UniversitySetupUsersService:
                 message='Your account is not linked to a university.',
             )
 
-        rows = [
-            _UsersImportRow(
-                row_number=item.row_number,
-                role=item.role,
-                school_id=item.school_id,
-                last_name=item.last_name,
-                first_name=item.first_name,
-                middle_name=_normalize_optional(item.middle_name),
-                department_alias=item.department_alias,
-                program_code=_normalize_optional(item.program_code),
-                assign_as_department_head=item.assign_as_department_head,
-            )
-            for item in payload.rows
-        ]
-        validation = await self._validate_users_import_rows(
+        try:
+            staged_upload = await stage_import_upload(file=file, import_kind='users')
+        except UniversitySetupImportFileError as exc:
+            raise UniversitySetupUsersServiceError(
+                status_code=exc.status_code,
+                code=exc.code,
+                message=exc.message,
+            ) from exc
+
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.create_session(
             university_id=university_id,
-            rows=rows,
-            global_errors=[],
+            created_by_user_id=created_by_user_id,
+            import_type=UniversitySetupImportType.USERS,
+            staged_upload=staged_upload,
         )
-        if validation.error_count > 0 or validation.global_errors:
+
+        from app.jobs.university_setup_imports import (
+            queue_import_analysis_job,
+            queue_import_cleanup_job,
+        )
+
+        import_session.cleanup_job_id = queue_import_cleanup_job(
+            session_id=import_session.id,
+            when=import_session.expires_at,
+            request_id=request_id,
+        )
+        import_session.analyze_job_id = queue_import_analysis_job(
+            session_id=import_session.id,
+            request_id=request_id,
+        )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return await self._serialize_import_session(import_session)
+
+    async def apply_users_import(
+        self,
+        *,
+        university_id: int | None,
+        payload: UniversitySetupUsersImportApplyRequest,
+        request_id: str | None = None,
+    ) -> UniversitySetupUsersImportSessionResponse:
+        if university_id is None:
             raise UniversitySetupUsersServiceError(
                 status_code=400,
-                code='IMPORT_VALIDATION_FAILED',
-                message='Resolve all import errors before applying the file.',
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
             )
 
-        departments_by_alias, ambiguous_department_aliases = await self._load_departments_by_alias(
-            university_id=university_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.USERS,
+            session_id=payload.session_id,
         )
+        if import_session is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            raise UniversitySetupUsersServiceError(
+                status_code=410,
+                code='IMPORT_SESSION_EXPIRED',
+                message='Import session has expired. Upload the file again.',
+            )
+        if import_session.status not in RETRYABLE_APPLY_STATUSES:
+            raise UniversitySetupUsersServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_NOT_READY',
+                message='This import session is not ready to apply.',
+            )
+
+        from app.jobs.university_setup_imports import queue_import_apply_job
+
+        metadata = dict(import_session.metadata_json or {})
+        metadata['duplicate_mode'] = payload.duplicate_mode
+        metadata['leading_zero_conflict_mode'] = payload.leading_zero_conflict_mode
+        import_session.metadata_json = metadata
+        import_session.status = UniversitySetupImportStatus.APPLY_QUEUED
+        import_session.last_error_code = None
+        import_session.last_error_message = None
+        import_session.apply_job_id = queue_import_apply_job(
+            session_id=import_session.id,
+            request_id=request_id,
+        )
+        await self._session.commit()
+        await self._session.refresh(import_session)
+        return await self._serialize_import_session(import_session)
+
+    async def get_active_import_session(
+        self,
+        *,
+        university_id: int | None,
+    ) -> UniversitySetupUsersImportSessionLookupResponse:
+        if university_id is None:
+            return UniversitySetupUsersImportSessionLookupResponse(session=None)
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_active_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.USERS,
+        )
+        return UniversitySetupUsersImportSessionLookupResponse(
+            session=(
+                await self._serialize_import_session(import_session)
+                if import_session is not None
+                else None
+            )
+        )
+
+    async def get_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> UniversitySetupUsersImportSessionResponse:
+        if university_id is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.USERS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        return await self._serialize_import_session(import_session)
+
+    async def discard_import_session(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+    ) -> int:
+        if university_id is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        await session_service.cleanup_expired_sessions()
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.USERS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        if import_session.status not in DISCARDABLE_IMPORT_STATUSES:
+            raise UniversitySetupUsersServiceError(
+                status_code=409,
+                code='IMPORT_SESSION_NOT_DISCARDABLE',
+                message='Only ready-to-review or failed import sessions can be discarded.',
+            )
+        discarded_session_id = import_session.id
+        await session_service.discard_session(session=import_session)
+        await self._session.commit()
+        return discarded_session_id
+
+    async def list_import_session_rows(
+        self,
+        *,
+        university_id: int | None,
+        session_id: int,
+        page: int,
+        page_size: int,
+        status_filter: ImportReviewFilter,
+    ) -> UniversitySetupUsersImportSessionRowsResponse:
+        if university_id is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=400,
+                code='UNIVERSITY_REQUIRED',
+                message='Your account is not linked to a university.',
+            )
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session(
+            university_id=university_id,
+            import_type=UniversitySetupImportType.USERS,
+            session_id=session_id,
+        )
+        if import_session is None:
+            raise UniversitySetupUsersServiceError(
+                status_code=404,
+                code='IMPORT_SESSION_NOT_FOUND',
+                message='Import session not found.',
+            )
+        rows, pagination = await session_service.list_rows_page(
+            session_id=session_id,
+            page=page,
+            page_size=page_size,
+            status_filter=status_filter,
+        )
+        return UniversitySetupUsersImportSessionRowsResponse(
+            rows=[
+                UniversitySetupUsersImportRowPreview.model_validate(row.payload_json)
+                for row in rows
+            ],
+            pagination=pagination,
+        )
+
+    async def run_users_import_analysis_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.USERS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+
+        try:
+            import_session.status = UniversitySetupImportStatus.ANALYZING
+            await self._session.commit()
+
+            rows, global_errors = _parse_users_import_staged_file(
+                file_path=Path(import_session.source_file_path or ''),
+                filename=import_session.source_filename,
+            )
+            validation = await self._validate_users_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                global_errors=global_errors,
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[_users_preview_to_import_row_record(row) for row in validation.rows],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                match.model_dump(mode='json') for match in validation.duplicate_matches
+            ]
+            metadata = dict(import_session.metadata_json or {})
+            metadata['leading_zero_conflicts'] = [
+                conflict.model_dump(mode='json') for conflict in validation.leading_zero_conflicts
+            ]
+            import_session.metadata_json = metadata
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session,
+                    import_session=import_session,
+                )
+            else:
+                import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
+                import_session.last_error_code = None
+                import_session.last_error_message = None
+            await session_service.delete_staged_file(session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'analyzed',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupUsersServiceError as exc:
+            await self._session.rollback()
+            await self._fail_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=True,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.ANALYSIS_FAILED.value,
+            }
+        except Exception as exc:
+            await self._session.rollback()
+            await self._fail_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.ANALYSIS_FAILED,
+                code='IMPORT_ANALYSIS_FAILED',
+                message='Unable to analyze the import file.',
+                clear_rows=True,
+            )
+            raise exc
+
+    async def run_users_import_apply_session(
+        self,
+        *,
+        session_id: int,
+        request_id: str | None = None,
+    ) -> dict[str, object]:
+        del request_id
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return {'session_id': session_id, 'action': 'missing'}
+        if import_session.import_type != UniversitySetupImportType.USERS:
+            return {'session_id': session_id, 'action': 'skipped_wrong_type'}
+        if import_session.status == UniversitySetupImportStatus.EXPIRED:
+            return {'session_id': session_id, 'action': 'expired'}
+
+        metadata = dict(import_session.metadata_json or {})
+        duplicate_mode = str(metadata.get('duplicate_mode') or 'replace').strip().lower()
+        if duplicate_mode not in {'replace', 'skip'}:
+            duplicate_mode = 'replace'
+        leading_zero_conflict_mode = (
+            str(metadata.get('leading_zero_conflict_mode') or 'replace').strip().lower()
+        )
+        if leading_zero_conflict_mode not in {'replace', 'use_existing', 'skip'}:
+            leading_zero_conflict_mode = 'replace'
+
+        try:
+            import_session.status = UniversitySetupImportStatus.APPLYING
+            await self._session.commit()
+
+            rows = await self._load_import_rows(session_id=import_session.id)
+            validation = await self._validate_users_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                global_errors=[],
+            )
+            await session_service.replace_rows(
+                session_id=import_session.id,
+                rows=[_users_preview_to_import_row_record(row) for row in validation.rows],
+            )
+            import_session.rows_detected = validation.rows_detected
+            import_session.valid_rows = validation.valid_rows
+            import_session.warning_count = validation.warning_count
+            import_session.error_count = validation.error_count
+            import_session.global_errors_json = list(validation.global_errors)
+            import_session.duplicate_summary_json = [
+                match.model_dump(mode='json') for match in validation.duplicate_matches
+            ]
+            metadata = dict(import_session.metadata_json or {})
+            metadata['leading_zero_conflicts'] = [
+                conflict.model_dump(mode='json') for conflict in validation.leading_zero_conflicts
+            ]
+            import_session.metadata_json = metadata
+            if validation.error_count > 0 or validation.global_errors:
+                import_session.status = UniversitySetupImportStatus.APPLY_FAILED
+                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_message = (
+                    'Resolve all import errors before applying the file.'
+                )
+                import_session.completed_at = ensure_timezone(now())
+                await create_import_outcome_notification(
+                    self._session,
+                    import_session=import_session,
+                )
+                await self._session.commit()
+                return {
+                    'session_id': session_id,
+                    'action': 'validation_failed',
+                    'status': import_session.status.value,
+                }
+
+            summary = await self._apply_users_import_rows(
+                university_id=import_session.university_id,
+                rows=rows,
+                duplicate_mode=duplicate_mode,
+                leading_zero_conflict_mode=leading_zero_conflict_mode,
+                validation=validation,
+            )
+            import_session.result_summary_json = summary.model_dump(mode='json')
+            import_session.status = UniversitySetupImportStatus.COMPLETED
+            import_session.completed_at = ensure_timezone(now())
+            import_session.last_error_code = None
+            import_session.last_error_message = None
+            import_session.global_errors_json = []
+            await session_service.clear_rows(session_id=import_session.id)
+            await create_import_outcome_notification(self._session, import_session=import_session)
+            await self._session.commit()
+            return {
+                'session_id': session_id,
+                'action': 'applied',
+                'status': import_session.status.value,
+            }
+        except UniversitySetupUsersServiceError as exc:
+            await self._session.rollback()
+            await self._fail_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code=exc.code,
+                message=exc.message,
+                clear_rows=False,
+            )
+            return {
+                'session_id': session_id,
+                'action': 'failed',
+                'status': UniversitySetupImportStatus.APPLY_FAILED.value,
+            }
+        except Exception as exc:
+            await self._session.rollback()
+            await self._fail_import_session(
+                session_id=session_id,
+                status=UniversitySetupImportStatus.APPLY_FAILED,
+                code='IMPORT_APPLY_FAILED',
+                message='Unable to apply the import.',
+                clear_rows=False,
+            )
+            raise exc
+
+    async def _fail_import_session(
+        self,
+        *,
+        session_id: int,
+        status: UniversitySetupImportStatus,
+        code: str,
+        message: str,
+        clear_rows: bool,
+    ) -> None:
+        session_service = UniversitySetupImportSessionService(self._session)
+        import_session = await session_service.get_session_for_update(session_id=session_id)
+        if import_session is None:
+            return
+        import_session.status = status
+        import_session.last_error_code = code
+        import_session.last_error_message = message
+        import_session.global_errors_json = [message]
+        import_session.error_count = max(1, import_session.error_count)
+        import_session.completed_at = ensure_timezone(now())
+        await session_service.delete_staged_file(session=import_session)
+        if clear_rows:
+            await session_service.clear_rows(session_id=session_id)
+        await create_import_outcome_notification(self._session, import_session=import_session)
+        await self._session.commit()
+
+    async def _load_import_rows(self, *, session_id: int) -> list[_UsersImportRow]:
+        result = await self._session.execute(
+            select(UniversitySetupImportRow)
+            .where(UniversitySetupImportRow.session_id == session_id)
+            .order_by(UniversitySetupImportRow.row_number.asc())
+        )
+        return [_user_import_row_from_payload(row.payload_json) for row in result.scalars().all()]
+
+    async def _apply_users_import_rows(
+        self,
+        *,
+        university_id: int,
+        rows: list[_UsersImportRow],
+        duplicate_mode: str,
+        leading_zero_conflict_mode: str,
+        validation: _UsersImportValidationResult,
+    ) -> UniversitySetupUsersImportApplyResponse:
+        (
+            departments_by_alias,
+            ambiguous_department_aliases,
+        ) = await self._load_departments_by_alias(university_id=university_id)
         if ambiguous_department_aliases:
             raise UniversitySetupUsersServiceError(
                 status_code=400,
                 code='IMPORT_VALIDATION_FAILED',
-                message='Resolve duplicate existing department aliases before importing users.',
+                message='Resolve duplicate existing department codes before importing users.',
             )
         programs_by_code = await self._load_programs_by_code(university_id=university_id)
         users_by_school_id = await self._load_users_by_school_id(university_id=university_id)
+        users_by_id = {user.id: user for user in users_by_school_id.values()}
+        roles_by_name = await self._load_managed_roles_map()
+        acronym = await self._load_university_acronym(university_id=university_id)
+        leading_zero_conflicts_by_row_number = {
+            conflict.row_number: conflict for conflict in validation.leading_zero_conflicts
+        }
 
         users_created = 0
         users_updated = 0
         users_skipped = 0
         department_head_assignments_applied = 0
+        leading_zero_conflicts_replaced = 0
+        leading_zero_conflicts_used_existing = 0
+        leading_zero_conflicts_skipped = 0
+        new_user_role_links: list[tuple[User, int]] = []
+        operations: list[tuple[_UsersImportRow, User, int, Department, bool]] = []
+        updated_user_ids: set[int] = set()
+        departments = list(departments_by_alias.values())
+        departments_by_head_user_id = {
+            department.head_user_id: department
+            for department in departments
+            if department.head_user_id is not None
+        }
 
         for row in rows:
-            existing_user = users_by_school_id.get(_normalized_key(row.school_id))
-            if existing_user is not None and payload.duplicate_mode == 'skip':
+            normalized_school_key = _normalized_key(row.school_id)
+            existing_user = users_by_school_id.get(normalized_school_key)
+            leading_zero_conflict = leading_zero_conflicts_by_row_number.get(row.row_number)
+            if existing_user is None and leading_zero_conflict is not None:
+                existing_user = users_by_id.get(leading_zero_conflict.existing_id)
+            if existing_user is not None and duplicate_mode == 'skip':
                 users_skipped += 1
                 continue
+            if existing_user is not None and leading_zero_conflict is not None:
+                if leading_zero_conflict_mode == 'skip':
+                    users_skipped += 1
+                    leading_zero_conflicts_skipped += 1
+                    continue
+                if leading_zero_conflict_mode == 'use_existing':
+                    leading_zero_conflicts_used_existing += 1
+                    continue
 
-            role = await self._load_managed_role(row.role)
             department = departments_by_alias[_normalized_key(row.department_alias)]
             program = await self._ensure_program_code(
                 university_id=university_id,
@@ -245,12 +811,14 @@ class UniversitySetupUsersService:
             first_name = self._normalize_name(row.first_name, label='First name')
             last_name = self._normalize_name(row.last_name, label='Last name')
             middle_name = self._normalize_middle_name(row.middle_name)
-            username = await self._derive_username(
-                university_id=university_id,
+            username = self._derive_username_from_acronym(
+                acronym=acronym,
                 school_id=normalized_school_id,
             )
+            role_id = roles_by_name[row.role].id
 
-            if existing_user is None:
+            is_new = existing_user is None
+            if is_new:
                 user = User(
                     university_id=university_id,
                     department_id=department.id,
@@ -261,7 +829,7 @@ class UniversitySetupUsersService:
                     middle_name=middle_name,
                     username=username,
                     email=None,
-                    hashed_password=PASSWORD_HELPER.hash(username),
+                    hashed_password=IMPORT_PASSWORD_HELPER.hash(username),
                     is_active=True,
                     is_superuser=False,
                     is_verified=True,
@@ -269,11 +837,11 @@ class UniversitySetupUsersService:
                     token_version=1,
                 )
                 self._session.add(user)
-                await self._flush_with_conflict_handling()
-                self._session.add(UserRole(user_id=user.id, role_id=role.id))
                 users_created += 1
+                new_user_role_links.append((user, role_id))
             else:
                 user = existing_user
+                previous_school_key = _normalized_key(user.school_id)
                 user.school_id = normalized_school_id
                 user.username = username
                 user.first_name = first_name
@@ -283,24 +851,63 @@ class UniversitySetupUsersService:
                 user.program_id = program.id if program is not None else None
                 user.status = UserStatus.ACTIVE
                 user.is_active = True
-                self._replace_managed_roles(user=user, new_role_id=role.id)
+                new_school_key = _normalized_key(normalized_school_id)
+                if (
+                    previous_school_key is not None
+                    and previous_school_key != new_school_key
+                    and users_by_school_id.get(previous_school_key) is user
+                ):
+                    users_by_school_id.pop(previous_school_key, None)
                 users_updated += 1
+                if leading_zero_conflict is not None:
+                    leading_zero_conflicts_replaced += 1
+                updated_user_ids.add(int(user.id))
+
+            operations.append((row, user, role_id, department, is_new))
+            users_by_school_id[_normalized_key(normalized_school_id)] = user
+            if user.id is not None:
+                users_by_id[user.id] = user
+
+        await self._flush_with_conflict_handling()
+
+        for user, role_id in new_user_role_links:
+            self._session.add(UserRole(user_id=user.id, role_id=role_id))
+            users_by_id[user.id] = user
+
+        for row, user, role_id, department, is_new in operations:
+            if not is_new:
+                self._replace_managed_roles(user=user, new_role_id=role_id)
 
             if row.role == RoleName.DEPARTMENT_HEAD.value:
-                await self._assign_department_head_user(
-                    university_id=university_id,
-                    department=department,
-                    user=user,
+                current_head = departments_by_head_user_id.get(user.id)
+                if current_head is not None and current_head.id != department.id:
+                    current_head.head_user_id = None
+                    departments_by_head_user_id.pop(user.id, None)
+
+                previous_head_id = department.head_user_id
+                previous_head_user = (
+                    users_by_id.get(previous_head_id) if previous_head_id is not None else None
                 )
+                if previous_head_user is not None and previous_head_user.id != user.id:
+                    if previous_head_user.department_id == department.id:
+                        previous_head_user.department_id = None
+                        previous_head_user.program_id = None
+
+                department.head_user_id = user.id
+                user.department_id = department.id
+                user.program_id = None
+                departments_by_head_user_id[user.id] = department
                 department_head_assignments_applied += 1
             else:
-                await self._clear_department_head_assignment_for_user(
-                    university_id=university_id,
-                    user_id=user.id,
-                )
+                current_head = departments_by_head_user_id.get(user.id)
+                if current_head is not None:
+                    current_head.head_user_id = None
+                    departments_by_head_user_id.pop(user.id, None)
 
-            users_by_school_id[_normalized_key(normalized_school_id)] = user
-
+        await EnrollmentListingSyncService(self._session).refresh_for_user_ids(
+            university_id=university_id,
+            user_ids=updated_user_ids,
+        )
         await self._commit_with_conflict_handling()
         return UniversitySetupUsersImportApplyResponse(
             rows_detected=validation.rows_detected,
@@ -311,6 +918,66 @@ class UniversitySetupUsersService:
             users_updated=users_updated,
             users_skipped=users_skipped,
             department_head_assignments_applied=department_head_assignments_applied,
+            leading_zero_conflicts_replaced=leading_zero_conflicts_replaced,
+            leading_zero_conflicts_used_existing=leading_zero_conflicts_used_existing,
+            leading_zero_conflicts_skipped=leading_zero_conflicts_skipped,
+        )
+
+    async def _serialize_import_session(
+        self,
+        import_session: UniversitySetupImportSession,
+    ) -> UniversitySetupUsersImportSessionResponse:
+        session_service = UniversitySetupImportSessionService(self._session)
+        duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch] = []
+        leading_zero_conflicts: list[UniversitySetupUsersImportLeadingZeroConflict] = [
+            UniversitySetupUsersImportLeadingZeroConflict.model_validate(item)
+            for item in ((import_session.metadata_json or {}).get('leading_zero_conflicts') or [])
+        ]
+        for item in import_session.duplicate_summary_json or []:
+            if item.get('match_type') == 'leading_zero_variant':
+                leading_zero_conflicts.append(
+                    UniversitySetupUsersImportLeadingZeroConflict.model_validate(item)
+                )
+                continue
+            duplicate_matches.append(
+                UniversitySetupUsersImportDuplicateMatch.model_validate(
+                    {
+                        'match_type': 'exact_school_id',
+                        'existing_school_id': item.get('school_id', ''),
+                        **item,
+                    }
+                )
+            )
+        result = (
+            UniversitySetupUsersImportApplyResponse.model_validate(
+                import_session.result_summary_json
+            )
+            if import_session.result_summary_json
+            else None
+        )
+        return UniversitySetupUsersImportSessionResponse(
+            session_id=import_session.id,
+            status=import_session.status.value,
+            source_filename=import_session.source_filename,
+            rows_detected=import_session.rows_detected,
+            valid_rows=import_session.valid_rows,
+            warning_count=import_session.warning_count,
+            error_count=import_session.error_count,
+            global_errors=list(import_session.global_errors_json or []),
+            last_error_code=import_session.last_error_code,
+            last_error_message=import_session.last_error_message,
+            has_staged_rows=await session_service.session_has_rows(session_id=import_session.id),
+            created_at=import_session.created_at.isoformat(),
+            updated_at=import_session.updated_at.isoformat(),
+            completed_at=(
+                import_session.completed_at.isoformat()
+                if import_session.completed_at is not None
+                else None
+            ),
+            expires_at=import_session.expires_at.isoformat(),
+            duplicate_matches=duplicate_matches,
+            leading_zero_conflicts=leading_zero_conflicts,
+            result=result,
         )
 
     async def create_user(
@@ -424,6 +1091,10 @@ class UniversitySetupUsersService:
                 university_id=university_id,
                 user_id=user.id,
             )
+        await EnrollmentListingSyncService(self._session).refresh_for_user_ids(
+            university_id=university_id,
+            user_ids=[int(user.id)],
+        )
         await self._commit_with_conflict_handling()
         return await self.get_user(university_id=university_id, user_id=user.id)
 
@@ -619,6 +1290,17 @@ class UniversitySetupUsersService:
             )
         return role
 
+    async def _load_managed_roles_map(self) -> dict[str, Role]:
+        result = await self._session.execute(select(Role).where(Role.name.in_(MANAGED_ROLE_NAMES)))
+        roles = {role.name: role for role in result.scalars().all()}
+        if set(roles) != set(MANAGED_ROLE_NAMES):
+            raise UniversitySetupUsersServiceError(
+                status_code=400,
+                code='ROLE_INVALID',
+                message='Select a valid user role.',
+            )
+        return roles
+
     async def _ensure_department(
         self, *, university_id: int, department_id: int | None
     ) -> Department | None:
@@ -728,6 +1410,10 @@ class UniversitySetupUsersService:
         return program
 
     async def _derive_username(self, *, university_id: int, school_id: str) -> str:
+        acronym = await self._load_university_acronym(university_id=university_id)
+        return self._derive_username_from_acronym(acronym=acronym, school_id=school_id)
+
+    async def _load_university_acronym(self, *, university_id: int) -> str:
         result = await self._session.execute(
             select(University.acronym).where(University.id == university_id).limit(1)
         )
@@ -738,8 +1424,11 @@ class UniversitySetupUsersService:
                 code='UNIVERSITY_NOT_FOUND',
                 message='University not found.',
             )
+        return str(acronym)
+
+    def _derive_username_from_acronym(self, *, acronym: str, school_id: str) -> str:
         try:
-            return derive_username_from_acronym_school_id(str(acronym), school_id)
+            return derive_username_from_acronym_school_id(acronym, school_id)
         except ValueError as exc:
             raise UniversitySetupUsersServiceError(
                 status_code=400,
@@ -763,14 +1452,19 @@ class UniversitySetupUsersService:
         rows: list[_UsersImportRow],
         global_errors: list[str],
     ) -> _UsersImportValidationResult:
-        departments_by_alias, ambiguous_department_aliases = await self._load_departments_by_alias(
-            university_id=university_id
-        )
+        (
+            departments_by_alias,
+            ambiguous_department_aliases,
+        ) = await self._load_departments_by_alias(university_id=university_id)
         programs_by_code = await self._load_programs_by_code(university_id=university_id)
         users_by_school_id = await self._load_users_by_school_id(university_id=university_id)
+        users_by_loose_school_id = _group_users_by_leading_zero_school_id(
+            users_by_school_id.values()
+        )
 
         preview_rows: list[UniversitySetupUsersImportRowPreview] = []
         duplicate_matches: list[UniversitySetupUsersImportDuplicateMatch] = []
+        leading_zero_conflicts: list[UniversitySetupUsersImportLeadingZeroConflict] = []
         seen_school_ids: set[str] = set()
         warning_count = 0
         error_count = len(global_errors)
@@ -813,15 +1507,15 @@ class UniversitySetupUsersService:
             department_alias_key = _normalized_key(row.department_alias)
             department = None
             if department_alias_key is None:
-                messages.append('Department alias is required.')
+                messages.append('Department code is required.')
             elif department_alias_key in ambiguous_department_aliases:
                 messages.append(
-                    f'Multiple existing departments already use the alias "{row.department_alias}".'
+                    f'Multiple existing departments already use the code "{row.department_alias}".'
                 )
             else:
                 department = departments_by_alias.get(department_alias_key)
                 if department is None:
-                    messages.append(f'Unknown department alias "{row.department_alias}".')
+                    messages.append(f'Unknown department code "{row.department_alias}".')
                 else:
                     department_name = department.name
 
@@ -840,7 +1534,7 @@ class UniversitySetupUsersService:
 
             if row.assign_as_department_head and row.role != RoleName.DEPARTMENT_HEAD.value:
                 messages.append(
-                    'Only department head rows can set assign_as_department_head to true.'
+                    'Only department head rows can set mark_as_department_head to true.'
                 )
 
             if messages:
@@ -849,11 +1543,16 @@ class UniversitySetupUsersService:
                 existing_user = users_by_school_id.get(normalized_school_key)
                 if existing_user is not None:
                     status = 'warning'
+                    messages.append(
+                        f'School ID "{row.school_id}" already exists in your university.'
+                    )
                     duplicate_matches.append(
                         UniversitySetupUsersImportDuplicateMatch(
                             row_number=row.row_number,
                             school_id=row.school_id,
+                            match_type='exact_school_id',
                             existing_id=existing_user.id,
+                            existing_school_id=existing_user.school_id,
                             existing_username=existing_user.username,
                             existing_full_name=_full_name(
                                 existing_user.first_name,
@@ -863,6 +1562,35 @@ class UniversitySetupUsersService:
                             or existing_user.username,
                         )
                     )
+                else:
+                    leading_zero_match = _match_existing_user_by_leading_zero_variant(
+                        school_id=normalized_school_id,
+                        first_name=row.first_name,
+                        middle_name=row.middle_name,
+                        last_name=row.last_name,
+                        users_by_loose_school_id=users_by_loose_school_id,
+                    )
+                    if leading_zero_match is not None:
+                        status = 'warning'
+                        messages.append(
+                            f'School ID "{row.school_id}" only differs by leading zeros from '
+                            f'existing user "{leading_zero_match.school_id}".'
+                        )
+                        leading_zero_conflicts.append(
+                            UniversitySetupUsersImportLeadingZeroConflict(
+                                row_number=row.row_number,
+                                school_id=row.school_id,
+                                existing_id=leading_zero_match.id,
+                                existing_school_id=leading_zero_match.school_id,
+                                existing_username=leading_zero_match.username,
+                                existing_full_name=_full_name(
+                                    leading_zero_match.first_name,
+                                    leading_zero_match.middle_name,
+                                    leading_zero_match.last_name,
+                                )
+                                or leading_zero_match.username,
+                            )
+                        )
 
             if status == 'warning':
                 warning_count += 1
@@ -893,6 +1621,7 @@ class UniversitySetupUsersService:
         return _UsersImportValidationResult(
             rows=preview_rows,
             duplicate_matches=duplicate_matches,
+            leading_zero_conflicts=leading_zero_conflicts,
             global_errors=global_errors,
             rows_detected=len(rows),
             valid_rows=valid_rows,
@@ -1079,6 +1808,118 @@ def _parse_bool_value(value: str) -> bool | None:
     return None
 
 
+def _leading_zero_school_id_key(value: str | None) -> str | None:
+    normalized = _normalize_optional(value)
+    if normalized is None or not normalized.isdigit():
+        return None
+    return normalized.lstrip('0') or '0'
+
+
+def _group_users_by_leading_zero_school_id(
+    users: Iterable[User],
+) -> dict[str, list[User]]:
+    grouped: dict[str, list[User]] = {}
+    for user in users:
+        key = _leading_zero_school_id_key(user.school_id)
+        if key is None:
+            continue
+        grouped.setdefault(key, []).append(user)
+    return grouped
+
+
+def _names_match_for_leading_zero_variant(
+    *,
+    first_name: str,
+    middle_name: str | None,
+    last_name: str,
+    existing_user: User,
+) -> bool:
+    if _normalized_key(first_name) != _normalized_key(existing_user.first_name):
+        return False
+    if _normalized_key(last_name) != _normalized_key(existing_user.last_name):
+        return False
+    import_middle_key = _normalized_key(middle_name)
+    existing_middle_key = _normalized_key(existing_user.middle_name)
+    return (
+        import_middle_key is None
+        or existing_middle_key is None
+        or import_middle_key == existing_middle_key
+    )
+
+
+def _match_existing_user_by_leading_zero_variant(
+    *,
+    school_id: str,
+    first_name: str,
+    middle_name: str | None,
+    last_name: str,
+    users_by_loose_school_id: dict[str, list[User]],
+) -> User | None:
+    loose_key = _leading_zero_school_id_key(school_id)
+    if loose_key is None:
+        return None
+    candidates = [
+        user
+        for user in users_by_loose_school_id.get(loose_key, [])
+        if _normalized_key(user.school_id) != _normalized_key(school_id)
+        and _names_match_for_leading_zero_variant(
+            first_name=first_name,
+            middle_name=middle_name,
+            last_name=last_name,
+            existing_user=user,
+        )
+    ]
+    if len(candidates) != 1:
+        return None
+    return candidates[0]
+
+
+def _user_import_row_from_payload(payload: dict[str, object]) -> _UsersImportRow:
+    return _UsersImportRow(
+        row_number=int(payload.get('row_number', 0)),
+        role=str(payload.get('role', '')).lower(),  # type: ignore[arg-type]
+        school_id=str(payload.get('school_id', '') or ''),
+        last_name=str(payload.get('last_name', '') or ''),
+        first_name=str(payload.get('first_name', '') or ''),
+        middle_name=_normalize_optional(_string_value(payload.get('middle_name'))),
+        department_alias=str(payload.get('department_alias', '') or ''),
+        program_code=_normalize_optional(_string_value(payload.get('program_code'))),
+        assign_as_department_head=bool(payload.get('assign_as_department_head', False)),
+    )
+
+
+def _users_preview_to_import_row_record(
+    preview: UniversitySetupUsersImportRowPreview,
+) -> UniversitySetupImportRowRecord:
+    return UniversitySetupImportRowRecord(
+        row_number=preview.row_number,
+        row_status=UniversitySetupImportRowStatus(preview.status),
+        messages=list(preview.messages),
+        payload=preview.model_dump(mode='json'),
+    )
+
+
+def _parse_users_import_staged_file(
+    *,
+    file_path: Path,
+    filename: str,
+) -> tuple[list[_UsersImportRow], list[str]]:
+    if not filename.lower().endswith('.csv'):
+        return [], ['Upload a CSV file that matches the users import template.']
+    if not file_path.is_file():
+        return [], ['The staged users import file is no longer available.']
+
+    try:
+        text = file_path.read_text(encoding='utf-8-sig')
+    except UnicodeDecodeError:
+        return [], ['The CSV file must be UTF-8 encoded.']
+
+    if not text.strip():
+        return [], ['The selected CSV file is empty.']
+
+    return _parse_users_import_text(text)
+
+
 async def _parse_users_import_file(
     file: UploadFile,
 ) -> tuple[list[_UsersImportRow], list[str]]:
@@ -1095,18 +1936,63 @@ async def _parse_users_import_file(
     except UnicodeDecodeError:
         return [], ['The CSV file must be UTF-8 encoded.']
 
+    return _parse_users_import_text(text)
+
+
+def _resolve_users_import_headers(
+    fieldnames: list[str],
+) -> tuple[dict[str, str], list[str]]:
+    raw_to_canonical: dict[str, str] = {}
+    seen_canonical: set[str] = set()
+    unknown_headers: list[str] = []
+    duplicate_headers: list[str] = []
+
+    for raw_header in fieldnames:
+        normalized_header = _normalized_key(raw_header)
+        canonical_header = (
+            USER_IMPORT_HEADER_ALIASES.get(normalized_header)
+            if normalized_header is not None
+            else None
+        )
+        if canonical_header is None:
+            unknown_headers.append(raw_header)
+            continue
+        if canonical_header in seen_canonical:
+            duplicate_headers.append(raw_header)
+            continue
+        seen_canonical.add(canonical_header)
+        raw_to_canonical[raw_header] = canonical_header
+
+    errors: list[str] = []
+    missing_headers = [header for header in USER_IMPORT_HEADERS if header not in seen_canonical]
+    if missing_headers:
+        errors.append('The CSV must include required columns: ' + ', '.join(missing_headers) + '.')
+    if unknown_headers:
+        errors.append('Unknown user import columns: ' + ', '.join(sorted(unknown_headers)) + '.')
+    if duplicate_headers:
+        errors.append(
+            'Duplicate columns resolve to the same field: '
+            + ', '.join(sorted(duplicate_headers))
+            + '.'
+        )
+    return raw_to_canonical, errors
+
+
+def _parse_users_import_text(text: str) -> tuple[list[_UsersImportRow], list[str]]:
     reader = csv.DictReader(StringIO(text))
     fieldnames = [field.strip() for field in reader.fieldnames or []]
-    if fieldnames != USER_IMPORT_HEADERS:
-        return [], ['The CSV headers must exactly match: ' + ', '.join(USER_IMPORT_HEADERS) + '.']
+    raw_to_canonical, header_errors = _resolve_users_import_headers(fieldnames)
+    if header_errors:
+        return [], header_errors
 
     rows: list[_UsersImportRow] = []
     global_errors: list[str] = []
     for row_number, raw_row in enumerate(reader, start=2):
         normalized_row = {
-            key.strip(): (value.strip() if isinstance(value, str) else '')
+            canonical_key: (value.strip() if isinstance(value, str) else '')
             for key, value in raw_row.items()
             if key is not None
+            if (canonical_key := raw_to_canonical.get(key.strip())) is not None
         }
         if not any(normalized_row.values()):
             continue
@@ -1118,10 +2004,10 @@ async def _parse_users_import_file(
             )
             continue
 
-        assign_flag = _parse_bool_value(normalized_row.get('assign_as_department_head', ''))
+        assign_flag = _parse_bool_value(normalized_row.get('mark_as_department_head', ''))
         if assign_flag is None:
             global_errors.append(
-                f'Row {row_number}: assign_as_department_head must be true or false.'
+                f'Row {row_number}: mark_as_department_head must be true or false.'
             )
             continue
 
@@ -1133,9 +2019,31 @@ async def _parse_users_import_file(
                 last_name=normalized_row.get('last_name', ''),
                 first_name=normalized_row.get('first_name', ''),
                 middle_name=_normalize_optional(normalized_row.get('middle_name', '')),
-                department_alias=normalized_row.get('department_alias', ''),
+                department_alias=normalized_row.get('department_code', ''),
                 program_code=_normalize_optional(normalized_row.get('program_code', '')),
                 assign_as_department_head=assign_flag,
             )
         )
     return rows, global_errors
+
+
+def _string_value(value: object) -> str | None:
+    if value is None:
+        return None
+    return str(value)
+
+
+def _build_pagination(
+    *,
+    page: int,
+    page_size: int,
+    total_items: int,
+) -> UniversitySetupImportPagination:
+    total_pages = max(1, (total_items + page_size - 1) // page_size) if total_items else 1
+    safe_page = min(max(page, 1), total_pages)
+    return UniversitySetupImportPagination(
+        page=safe_page,
+        pageSize=page_size,
+        totalItems=total_items,
+        totalPages=total_pages,
+    )

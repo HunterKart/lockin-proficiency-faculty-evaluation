@@ -481,7 +481,10 @@ async def test_generate_update_revoke_flow(
 
     revoke_response = await api_client.post(
         f'/api/v1/university-admin/registration/access-codes/{access_code_id}/revoke',
-        json={'version': updated['version'], 'confirmationPhrase': 'Revoke Access Code'},
+        json={
+            'version': updated['version'],
+            'confirmationPhrase': 'Revoke Access Code',
+        },
     )
     assert revoke_response.status_code == status.HTTP_200_OK
     revoked = revoke_response.json()
@@ -547,7 +550,10 @@ async def test_generate_and_update_reject_zero_limit_and_past_expiry(
 
     past_expiry_update = await api_client.patch(
         f'/api/v1/university-admin/registration/access-codes/{created["id"]}',
-        json={'version': created['version'], 'expiresAt': (now() - timedelta(hours=2)).isoformat()},
+        json={
+            'version': created['version'],
+            'expiresAt': (now() - timedelta(hours=2)).isoformat(),
+        },
     )
     assert past_expiry_update.status_code == status.HTTP_400_BAD_REQUEST
     assert past_expiry_update.json()['error']['code'] == 'ACCESS_CODE_EXPIRY_INVALID'

@@ -63,7 +63,15 @@ class ListRequestsQueryParams(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra='forbid')
 
     status: (
-        Literal['pending_review', 'pending_contract', 'approved', 'rejected', 'archived'] | None
+        Literal[
+            'pending_review',
+            'pending_contract',
+            'approved',
+            'rejected',
+            'archived',
+            'in_review',
+        ]
+        | None
     ) = None
     search: str | None = None
     page: int = Field(1, ge=1)
@@ -118,7 +126,7 @@ async def _ensure_super_admin(
     user: User,
 ) -> bool:
     roles = await fetch_role_names(session, user.id)
-    return RoleName.SUPER_ADMIN in roles
+    return RoleName.PLATFORM_ADMIN in roles
 
 
 def _not_authorized_response(request_id: str | None) -> JSONResponse:
@@ -135,7 +143,9 @@ def _clean_text(value: str | None) -> str | None:
     return trimmed or None
 
 
-def _resolve_approve_reason(payload: ApproveRequestPayload) -> tuple[str | None, str | None]:
+def _resolve_approve_reason(
+    payload: ApproveRequestPayload,
+) -> tuple[str | None, str | None]:
     reason_code = _clean_text(payload.reason_code)
     custom_note = _clean_text(payload.custom_note)
     if reason_code:
@@ -145,7 +155,9 @@ def _resolve_approve_reason(payload: ApproveRequestPayload) -> tuple[str | None,
     return None, custom_note
 
 
-def _resolve_reject_reason(payload: RejectRequestPayload) -> tuple[str | None, str | None]:
+def _resolve_reject_reason(
+    payload: RejectRequestPayload,
+) -> tuple[str | None, str | None]:
     reason_code = _clean_text(payload.reason_code)
     custom_note = _clean_text(payload.custom_note)
     if reason_code:

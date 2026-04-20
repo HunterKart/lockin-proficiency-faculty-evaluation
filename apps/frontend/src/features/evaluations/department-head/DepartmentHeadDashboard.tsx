@@ -15,7 +15,9 @@ import {
 } from '@/components/ui/table'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { EvaluationUnsavedChangesDialog } from '@/features/evaluations/components/EvaluationUnsavedChangesDialog'
 import { clearDraftShadow } from '@/features/evaluations/components/draft-shadow'
 import {
@@ -93,14 +95,15 @@ export default function DepartmentHeadDashboard() {
 
   const pendingQuery = useEvaluationPendingList({
     role: 'department_head',
-    page: 1,
-    page_size: 100,
+    page,
+    page_size: pageSize,
+    q: searchQuery.trim() || undefined,
   })
   const overviewQuery = useEvaluationOverview({ role: 'department_head' })
   const historyQuery = useEvaluationHistoryList({
     role: 'department_head',
     page: 1,
-    page_size: 100,
+    page_size: 1,
   })
   const selectedDetailQuery = useEvaluationPendingDetail(evaluatingTeacherId)
   const executionMutations = useEvaluationExecutionMutations()
@@ -109,45 +112,18 @@ export default function DepartmentHeadDashboard() {
     () => pendingQuery.data?.items.map(pendingRowFromItem) ?? [],
     [pendingQuery.data?.items],
   )
-  const completedCount = historyQuery.data?.items.length ?? 0
-  const totalRequired = pendingRows.length + completedCount
-
-  const filteredEvaluations = useMemo(() => {
-    const normalizedQuery = searchQuery.trim().toLowerCase()
-
-    return pendingRows.filter((item) => {
-      return (
-        item.facultyName.toLowerCase().includes(normalizedQuery) ||
-        (item.department ?? '').toLowerCase().includes(normalizedQuery) ||
-        (item.edpCode ?? '').toLowerCase().includes(normalizedQuery)
-      )
-    })
-  }, [pendingRows, searchQuery])
-
-  const totalPages =
-    filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
+  const completedCount = historyQuery.data?.pagination.total_items ?? 0
+  const totalRequired = (pendingQuery.data?.pagination.total_items ?? 0) + completedCount
 
   useEffect(() => {
     setPage(1)
   }, [pageSize, searchQuery])
 
-  useEffect(() => {
-    const maxPage = Math.max(totalPages, 1)
-    if (page > maxPage) {
-      setPage(maxPage)
-    }
-  }, [page, totalPages])
-
-  const paginatedEvaluations = useMemo(() => {
-    const startIndex = (Math.max(page, 1) - 1) * pageSize
-    return filteredEvaluations.slice(startIndex, startIndex + pageSize)
-  }, [filteredEvaluations, page, pageSize])
-
   const pagination: TablePaginationState = {
-    page,
-    pageSize,
-    totalItems: filteredEvaluations.length,
-    totalPages,
+    page: pendingQuery.data?.pagination.page ?? page,
+    pageSize: pendingQuery.data?.pagination.page_size ?? pageSize,
+    totalItems: pendingQuery.data?.pagination.total_items ?? 0,
+    totalPages: pendingQuery.data?.pagination.total_pages ?? 0,
   }
 
   const overview = overviewQuery.data
@@ -156,7 +132,7 @@ export default function DepartmentHeadDashboard() {
   const queueMode = !overview
     ? 'queue'
     : hasActivePeriods
-      ? pendingRows.length > 0
+      ? (pendingQuery.data?.pagination.total_items ?? 0) > 0
         ? 'queue'
         : 'active-no-tasks'
       : overview.recently_ended_period
@@ -385,7 +361,7 @@ export default function DepartmentHeadDashboard() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginatedEvaluations.map((item) => (
+                  {pendingRows.map((item) => (
                     <TableRow key={item.key}>
                       <TableCell>
                         <div className="flex items-center gap-3">
@@ -418,22 +394,32 @@ export default function DepartmentHeadDashboard() {
                     </TableRow>
                   ))}
 
-                  {paginatedEvaluations.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={5} className="h-28 text-center text-muted-foreground">
-                        No faculty records matched the current queue search.
-                      </TableCell>
-                    </TableRow>
-                  ) : null}
+                  {pendingRows.length === 0 ? (
+                    <PageTableMessageRow
+                      colSpan={5}
+                      pageSize={pageSize}
+                      className="text-center text-muted-foreground"
+                    >
+                      No faculty records matched the current queue search.
+                    </PageTableMessageRow>
+                  ) : (
+                    PageTableFillerRows({
+                      colSpan: 5,
+                      rowCount: pendingRows.length,
+                      pageSize,
+                    })
+                  )}
                 </TableBody>
               </Table>
-              <div className="border-t border-border px-4 py-3">
-                <TablePagination
-                  pagination={pagination}
-                  onPageChange={setPage}
-                  onPageSizeChange={setPageSize}
-                />
-              </div>
+              {shouldRenderTablePagination(pagination) ? (
+                <div className="border-t border-border px-4 py-3">
+                  <TablePagination
+                    pagination={pagination}
+                    onPageChange={setPage}
+                    onPageSizeChange={setPageSize}
+                  />
+                </div>
+              ) : null}
             </div>
           </TooltipProvider>
         </div>

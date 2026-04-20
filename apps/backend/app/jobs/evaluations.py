@@ -18,7 +18,11 @@ from app.jobs.evaluation_analysis import (
     queue_period_analysis_job,
 )
 from app.models.academic import SchoolTerm
-from app.models.evaluations import EvaluationPeriod, EvaluationPeriodTemplate, PeriodState
+from app.models.evaluations import (
+    EvaluationPeriod,
+    EvaluationPeriodTemplate,
+    PeriodState,
+)
 from app.services.evaluations.analysis_runs import EvaluationAnalysisRunService
 from app.services.evaluations.assignment_lifecycle import (
     AssignmentLifecycleService,

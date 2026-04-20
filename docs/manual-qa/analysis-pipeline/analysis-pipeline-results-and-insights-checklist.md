@@ -25,8 +25,8 @@ Use this checklist for the live `IP-11` results and insights wiring.
 - At least one valid empty response
 - At least one request-failure response
 - At least one `COMPLETED/PARTIAL` warning response
-- Faculty account: `uclm.luis.ramirez` / `Teach3rs!`
-- Department-head account: `uclm.carmen.flores` / `LeadTeam6!`
+- Faculty account: `uclm-0202118` / `uclm-0202118`
+- Department-head account: `uclm-0201242` / `uclm-0201242`
 - University-admin account: `uclm.helen.bautista` / `AdminWork7!` with pin `482915`
 
 ## Automated Validation Already Recorded

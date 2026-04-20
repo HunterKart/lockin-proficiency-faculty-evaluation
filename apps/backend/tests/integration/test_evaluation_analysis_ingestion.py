@@ -84,8 +84,14 @@ class _PreparedPrimaryCase:
 
 
 class _FakePrimarySentimentService:
-    def __init__(self, prepared_cases: dict[str, _PreparedPrimaryCase]) -> None:
+    def __init__(
+        self,
+        prepared_cases: dict[str, _PreparedPrimaryCase],
+        *,
+        threshold: float,
+    ) -> None:
         self._prepared_cases = prepared_cases
+        self._threshold = threshold
 
     def prepare_text(self, text: str) -> PreparedPrimarySentimentText:
         case = self._prepared_cases[text]
@@ -116,7 +122,7 @@ class _FakePrimarySentimentService:
             confidence_score=inference.primary_confidence_score,
             sentiment_distribution=inference.primary_sentiment_distribution,
             analysis_source='primary',
-            low_confidence=False,
+            low_confidence=inference.primary_confidence_score < self._threshold,
         )
 
 
@@ -149,8 +155,10 @@ def _patch_task_materialization(monkeypatch) -> None:
 def _patch_primary_sentiment_service(
     monkeypatch,
     prepared_cases: dict[str, _PreparedPrimaryCase],
+    *,
+    threshold: float,
 ) -> None:
-    fake_service = _FakePrimarySentimentService(prepared_cases)
+    fake_service = _FakePrimarySentimentService(prepared_cases, threshold=threshold)
     monkeypatch.setattr(
         analysis_sentiment_service.AuthoritativeSentimentService,
         'from_settings',
@@ -789,6 +797,7 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
                 )
             ),
         },
+        threshold=patched_settings.analysis_pipeline_primary_confidence_threshold,
     )
 
     seeded = await _seed_shared_period(
@@ -852,17 +861,26 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
             1,
             '4.0000',
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.shared_template.question_ids[0]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.shared_template.question_ids[0],
+        ): (
             '3.0000',
             1,
             '3.0000',
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.shared_template.question_ids[1]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.shared_template.question_ids[1],
+        ): (
             '1.0000',
             1,
             '1.0000',
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.shared_template.question_ids[2]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.shared_template.question_ids[2],
+        ): (
             '2.0000',
             1,
             '2.0000',
@@ -912,7 +930,10 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
             '2.6667',
             1,
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.shared_template.criterion_ids[0]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.shared_template.criterion_ids[0],
+        ): (
             {
                 str(seeded.shared_template.question_ids[0]): 3.0,
                 str(seeded.shared_template.question_ids[1]): 1.0,
@@ -923,7 +944,10 @@ async def test_quantitative_ingestion_persists_exact_shared_template_intermediat
             '0.6667',
             2,
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.shared_template.criterion_ids[1]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.shared_template.criterion_ids[1],
+        ): (
             {str(seeded.shared_template.question_ids[2]): 2.0},
             '2.0000',
             '60.0000',
@@ -1025,6 +1049,7 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
                 )
             ),
         },
+        threshold=patched_settings.analysis_pipeline_primary_confidence_threshold,
     )
 
     seeded = await _seed_separate_period(
@@ -1088,12 +1113,18 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
             1,
             '3.0000',
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.department_template.question_ids[0]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.department_template.question_ids[0],
+        ): (
             '7.0000',
             1,
             '7.0000',
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.department_template.question_ids[1]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.department_template.question_ids[1],
+        ): (
             '5.0000',
             1,
             '5.0000',
@@ -1143,7 +1174,10 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
             '1.2000',
             1,
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.department_template.criterion_ids[0]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.department_template.criterion_ids[0],
+        ): (
             {str(seeded.department_template.question_ids[0]): 7.0},
             '7.0000',
             '20.0000',
@@ -1151,7 +1185,10 @@ async def test_quantitative_ingestion_persists_exact_separate_template_intermedi
             '3.5000',
             1,
         ),
-        (AnalysisEvaluatorRole.DEPARTMENT_HEAD, seeded.department_template.criterion_ids[1]): (
+        (
+            AnalysisEvaluatorRole.DEPARTMENT_HEAD,
+            seeded.department_template.criterion_ids[1],
+        ): (
             {str(seeded.department_template.question_ids[1]): 5.0},
             '5.0000',
             '20.0000',
@@ -1286,6 +1323,7 @@ async def test_primary_only_qualitative_ingestion_persists_processed_and_skipped
                 ),
             ),
         },
+        threshold=patched_settings.analysis_pipeline_primary_confidence_threshold,
     )
 
     seeded = await _seed_shared_period(
@@ -1358,7 +1396,7 @@ async def test_primary_only_qualitative_ingestion_persists_processed_and_skipped
     assert below_threshold_row.skip_reason is None
     assert below_threshold_row.truncated is False
     assert below_threshold_row.analysis_source is AnalysisSource.PRIMARY
-    assert below_threshold_row.low_confidence is False
+    assert below_threshold_row.low_confidence is True
     assert below_threshold_row.primary_sentiment_label is AnalysisSentimentLabel.POSITIVE
     assert below_threshold_row.sentiment_label is AnalysisSentimentLabel.POSITIVE
     assert below_threshold_row.primary_sentiment_distribution == {

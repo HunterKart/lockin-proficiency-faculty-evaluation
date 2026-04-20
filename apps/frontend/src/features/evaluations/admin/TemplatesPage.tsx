@@ -22,12 +22,15 @@ import {
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import MetricCard from '@/components/common/MetricCard'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableStateCard } from '@/components/common/page-table'
 import { StatusFilterDropdown } from '@/components/common/StatusFilterDropdown'
 import { TablePagination } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Skeleton } from '@/components/ui/skeleton'
+import { OperationalDataEmptyState } from '@/components/common/OperationalDataEmptyState'
 import {
   Table,
   TableBody,
@@ -1123,18 +1126,24 @@ export default function TemplatesPage() {
             <span className="sr-only">Loading evaluation templates</span>
           </div>
         ) : templates.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
-            <div className="flex size-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <FileText className="size-5" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-sm font-medium text-foreground">No evaluation templates found</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Try adjusting your search or create a new template.
-              </p>
-            </div>
-            <Button onClick={openCreateWizard}>Create Template</Button>
-          </div>
+          <PageTableStateCard pageSize={paginationMeta?.page_size ?? uiPageSize}>
+            <OperationalDataEmptyState
+              title={
+                hasActiveTemplateFilters
+                  ? 'No evaluation templates match current filters'
+                  : 'No evaluation templates yet'
+              }
+              description={
+                hasActiveTemplateFilters
+                  ? 'Clear search or filters to review more templates.'
+                  : 'Create an evaluation template to start assignment planning and imports.'
+              }
+              icon={<FileText className="size-5" aria-hidden="true" />}
+              actionLabel={hasActiveTemplateFilters ? 'Clear filters' : 'Create Template'}
+              actionVariant={hasActiveTemplateFilters ? 'outline' : 'default'}
+              onAction={hasActiveTemplateFilters ? resetTemplateFilters : openCreateWizard}
+            />
+          </PageTableStateCard>
         ) : (
           <>
             <div className="divide-y sm:hidden">
@@ -1406,26 +1415,38 @@ export default function TemplatesPage() {
                     </TableRow>
                   )
                 })}
+                {PageTableFillerRows({
+                  colSpan: 8,
+                  rowCount: pagedTemplates.length,
+                  pageSize: paginationMeta?.page_size ?? uiPageSize,
+                })}
               </TableBody>
             </Table>
 
-            <div className="border-t border-border px-4 py-3">
-              <TablePagination
-                pagination={{
-                  page: safePage,
-                  pageSize: paginationMeta?.page_size ?? uiPageSize,
-                  totalItems,
-                  totalPages,
-                }}
-                onPageChange={setCurrentPage}
-                onPageSizeChange={(nextPageSize) => {
-                  setUiPageSize(nextPageSize)
-                  setCurrentPage(1)
-                }}
-                pageSizeOptions={TEMPLATE_PAGE_SIZE_OPTIONS}
-                isUpdating={showTemplatesUpdating}
-              />
-            </div>
+            {shouldRenderTablePagination({
+              page: safePage,
+              pageSize: paginationMeta?.page_size ?? uiPageSize,
+              totalItems,
+              totalPages,
+            }) ? (
+              <div className="border-t border-border px-4 py-3">
+                <TablePagination
+                  pagination={{
+                    page: safePage,
+                    pageSize: paginationMeta?.page_size ?? uiPageSize,
+                    totalItems,
+                    totalPages,
+                  }}
+                  onPageChange={setCurrentPage}
+                  onPageSizeChange={(nextPageSize) => {
+                    setUiPageSize(nextPageSize)
+                    setCurrentPage(1)
+                  }}
+                  pageSizeOptions={TEMPLATE_PAGE_SIZE_OPTIONS}
+                  isUpdating={showTemplatesUpdating}
+                />
+              </div>
+            ) : null}
           </>
         )}
       </div>

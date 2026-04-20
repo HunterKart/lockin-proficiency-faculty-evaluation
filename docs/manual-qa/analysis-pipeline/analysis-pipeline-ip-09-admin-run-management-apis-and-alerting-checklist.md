@@ -19,7 +19,7 @@ Use this checklist to manually verify the landed `IP-9` admin run-management and
 2. Request `GET /api/v1/evaluations/analysis/runs` as the seeded university admin.
    Expected result: `200 OK` with one row each for the seeded `FAILED`, `COMPLETED`, and `COMPLETED/PARTIAL` runs, including real `period_label`, `school_year_label`, `semester`, `assessment_period`, `status`, `triggered_at`, `completed_at`, `can_rerun`, and `requires_explicit_escalation` fields.
 3. Request `GET /api/v1/evaluations/analysis/runs/{partial_run_id}` for the seeded `COMPLETED/PARTIAL` run.
-   Expected result: `200 OK` with exact `batch_summary`, `fallback_summary`, `error_count`, and `error_summary` content, plus `has_incomplete_results_warning=true`, `can_rerun=false`, and `requires_explicit_escalation=true`.
+   Expected result: `200 OK` with exact `batch_summary`, `error_count`, and `error_summary` content, plus `has_incomplete_results_warning=true`, `can_rerun=false`, and `requires_explicit_escalation=true`.
 4. Request `POST /api/v1/evaluations/analysis/runs/{failed_run_id}/rerun`.
    Expected result: `202 Accepted`; the run resets to `pending`, prior batch state is cleared, and the period is re-queued once.
 5. Request `POST /api/v1/evaluations/analysis/runs/{completed_run_id}/rerun`.
@@ -40,7 +40,7 @@ Use this checklist to manually verify the landed `IP-9` admin run-management and
   `pytest apps/backend/tests/integration/test_evaluation_analysis_admin_api.py apps/backend/tests/unit/test_evaluation_analysis_runs.py apps/backend/tests/integration/test_evaluation_analysis_runs.py apps/backend/tests/integration/test_evaluation_analysis_aggregation.py apps/backend/tests/integration/test_evaluation_analysis_reconciliation.py apps/backend/tests/integration/test_analysis_pipeline_qa.py apps/backend/tests/integration/test_evaluation_assignment_notifications.py -q`
   Recorded session result on `2026-04-06`: `48 passed`.
 - Example `GET /api/v1/evaluations/analysis/runs` response payload for the seeded admin university.
-- Example `GET /api/v1/evaluations/analysis/runs/{partial_run_id}` response payload showing batch, fallback, and error counts.
+- Example `GET /api/v1/evaluations/analysis/runs/{partial_run_id}` response payload showing batch and error counts.
 - The exact `409` rerun rejection payload for the seeded `COMPLETED` run.
 - Notification rows or inbox screenshots plus queued-email evidence for failed, partial, escalated, and results-available runs.
 - Any mismatch between expected notification counts and observed inbox or email side effects.

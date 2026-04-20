@@ -22,7 +22,7 @@ describe('Requests workbench empty state', () => {
 
     expect(await screen.findByText(/No pending review requests/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Adjust the current filters or wait for new submissions\./i),
+      screen.getByText(/Wait for new university registration submissions to appear here\./i),
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
   })
@@ -43,8 +43,8 @@ describe('Requests workbench empty state', () => {
 
     expect(await screen.findByText(/No registration requests found/i)).toBeInTheDocument()
     expect(
-      screen.getByText(/Adjust the current filters or wait for new submissions\./i),
+      screen.getByText(/Clear search or filters to review more registration requests\./i),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Clear filters/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Clear filters/i })).toBeInTheDocument()
   })
 })

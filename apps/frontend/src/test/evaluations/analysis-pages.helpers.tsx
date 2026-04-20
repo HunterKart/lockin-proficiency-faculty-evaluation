@@ -1,5 +1,7 @@
 import { http, HttpResponse } from 'msw'
 import type {
+  AnalysisOpenEndedResponseItem,
+  AnalysisOpenEndedResponsesPage,
   AnalysisRunActionResponse,
   DepartmentDashboardResponse,
   AnalysisRunDetail,
@@ -27,6 +29,54 @@ import { server } from '@/test/msw/server'
 import { renderWithQueryClient } from '@/test/utils'
 
 export const API_BASE_URL = getTestApiBase()
+
+function createSentimentCounts(
+  responses: Array<{ sentiment_label: 'positive' | 'neutral' | 'negative' | null }>,
+) {
+  return {
+    positive: responses.filter((response) => response.sentiment_label === 'positive').length,
+    neutral: responses.filter((response) => response.sentiment_label === 'neutral').length,
+    negative: responses.filter((response) => response.sentiment_label === 'negative').length,
+  }
+}
+
+function buildOpenEndedResponsesPageForRequest(
+  page: AnalysisOpenEndedResponsesPage,
+  request: Request,
+): AnalysisOpenEndedResponsesPage {
+  const url = new URL(request.url)
+  const templateQuestionId = Number(url.searchParams.get('template_question_id') ?? '')
+  const sentiment = url.searchParams.get('sentiment')
+  const requestedPage = Number(url.searchParams.get('page') ?? '1')
+  const requestedPageSize = Number(url.searchParams.get('page_size') ?? '5')
+
+  const filteredItems = page.items.filter((item) => {
+    if (Number.isFinite(templateQuestionId) && templateQuestionId > 0) {
+      if (item.template_question_id !== templateQuestionId) {
+        return false
+      }
+    }
+    if (sentiment && item.sentiment_label !== sentiment) {
+      return false
+    }
+    return true
+  })
+
+  const safePage = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1
+  const safePageSize =
+    Number.isFinite(requestedPageSize) && requestedPageSize > 0 ? requestedPageSize : 5
+  const start = (safePage - 1) * safePageSize
+
+  return {
+    items: filteredItems.slice(start, start + safePageSize),
+    pagination: {
+      page: safePage,
+      page_size: safePageSize,
+      total_items: filteredItems.length,
+      total_pages: filteredItems.length === 0 ? 0 : Math.ceil(filteredItems.length / safePageSize),
+    },
+  }
+}
 
 function createStudentTextResponse(
   overrides: Partial<
@@ -193,7 +243,7 @@ export function createFacultyDetailResponse(
           evaluator_role: 'department_head',
           sentiment_label: 'neutral',
           qualitative_score: 0.55,
-          analysis_source: 'primary_fallback',
+          analysis_source: 'primary',
           low_confidence: true,
           truncated: false,
           skipped: false,
@@ -361,62 +411,74 @@ export function createUniversityDetailResponse(
 export function createFacultyRecordsResponse(
   overrides: Partial<FacultyRecordsResponse> = {},
 ): FacultyRecordsResponse {
+  const records: FacultyRecordsResponse['records'] = [
+    {
+      period: {
+        timeframe_id: 300,
+        period_id: 300,
+        run_id: 901,
+        period_label: 'AY 2025-2026 • 2nd Semester • Finals',
+        school_year_label: 'AY 2025-2026',
+        semester: '2nd Semester',
+        assessment_period: 'final',
+        assessment_period_label: 'Finals',
+        run_status: 'completed',
+      },
+      student_overall_score: 0.832,
+      department_head_overall_score: 0.864,
+      overall_score: 0.842,
+    },
+    {
+      period: {
+        timeframe_id: 299,
+        period_id: 299,
+        run_id: 900,
+        period_label: 'AY 2025-2026 • 1st Semester • Midterm',
+        school_year_label: 'AY 2025-2026',
+        semester: '1st Semester',
+        assessment_period: 'midterm',
+        assessment_period_label: 'Midterm',
+        run_status: 'completed_partial',
+      },
+      student_overall_score: 0.796,
+      department_head_overall_score: 0.808,
+      overall_score: 0.801,
+    },
+    {
+      period: {
+        timeframe_id: 298,
+        period_id: 298,
+        run_id: 899,
+        period_label: 'AY 2024-2025 • 2nd Semester • Finals',
+        school_year_label: 'AY 2024-2025',
+        semester: '2nd Semester',
+        assessment_period: 'final',
+        assessment_period_label: 'Finals',
+        run_status: 'completed',
+      },
+      student_overall_score: 0.784,
+      department_head_overall_score: 0.812,
+      overall_score: 0.794,
+    },
+  ]
   return {
     scope: createFacultySummaryResponse().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: [
-      {
-        period: {
-          timeframe_id: 300,
-          period_id: 300,
-          run_id: 901,
-          period_label: 'AY 2025-2026 • 2nd Semester • Finals',
-          school_year_label: 'AY 2025-2026',
-          semester: '2nd Semester',
-          assessment_period: 'final',
-          assessment_period_label: 'Finals',
-          run_status: 'completed',
-        },
-        student_overall_score: 0.832,
-        department_head_overall_score: 0.864,
-        overall_score: 0.842,
-      },
-      {
-        period: {
-          timeframe_id: 299,
-          period_id: 299,
-          run_id: 900,
-          period_label: 'AY 2025-2026 • 1st Semester • Midterm',
-          school_year_label: 'AY 2025-2026',
-          semester: '1st Semester',
-          assessment_period: 'midterm',
-          assessment_period_label: 'Midterm',
-          run_status: 'completed_partial',
-        },
-        student_overall_score: 0.796,
-        department_head_overall_score: 0.808,
-        overall_score: 0.801,
-      },
-      {
-        period: {
-          timeframe_id: 298,
-          period_id: 298,
-          run_id: 899,
-          period_label: 'AY 2024-2025 • 2nd Semester • Finals',
-          school_year_label: 'AY 2024-2025',
-          semester: '2nd Semester',
-          assessment_period: 'final',
-          assessment_period_label: 'Finals',
-          run_status: 'completed',
-        },
-        student_overall_score: 0.784,
-        department_head_overall_score: 0.812,
-        overall_score: 0.794,
-      },
-    ],
+    filters: {
+      school_year_labels: ['AY 2025-2026', 'AY 2024-2025'],
+      semesters: ['2nd Semester', '1st Semester'],
+      assessment_periods: ['final', 'midterm'],
+    },
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
     ...overrides,
   }
 }
@@ -424,16 +486,24 @@ export function createFacultyRecordsResponse(
 export function createDepartmentRecordsResponse(
   overrides: Partial<DepartmentRecordsResponse> = {},
 ): DepartmentRecordsResponse {
+  const records = createFacultyRecordsResponse().records.map((record) => ({
+    period: record.period,
+    overall_score: record.overall_score,
+  }))
   return {
     scope: createDepartmentSummaryResponse().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: createFacultyRecordsResponse().records.map((record) => ({
-      period: record.period,
-      overall_score: record.overall_score,
-    })),
+    filters: createFacultyRecordsResponse().filters,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
     ...overrides,
   }
 }
@@ -441,16 +511,24 @@ export function createDepartmentRecordsResponse(
 export function createUniversityRecordsResponse(
   overrides: Partial<UniversityRecordsResponse> = {},
 ): UniversityRecordsResponse {
+  const records = createFacultyRecordsResponse().records.map((record) => ({
+    period: record.period,
+    overall_score: record.overall_score,
+  }))
   return {
     scope: createUniversitySummaryResponse().scope,
     empty_state: {
       is_empty: false,
       reason: null,
     },
-    records: createFacultyRecordsResponse().records.map((record) => ({
-      period: record.period,
-      overall_score: record.overall_score,
-    })),
+    filters: createFacultyRecordsResponse().filters,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: records.length,
+      total_pages: 1,
+    },
+    records,
     ...overrides,
   }
 }
@@ -671,10 +749,10 @@ export function createUniversityOverviewResponse(
     },
     collections: {
       comparison_chart: {
-        title: 'Department Scores',
+        title: 'Major Department Scores',
         items: [
-          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
-          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+          { label: 'Health Sciences', overall_score: 0.802, highlighted: false },
+          { label: 'Professional Studies', overall_score: 0.776, highlighted: false },
         ],
         is_single_member_scope: false,
       },
@@ -748,6 +826,8 @@ export function createUniversityOverviewResponse(
 export function createFacultyTemplateDetailResponse(
   overrides: Partial<FacultyTemplateDetailResponse> = {},
 ): FacultyTemplateDetailResponse {
+  const studentResponses = [createStudentTextResponse()]
+  const departmentResponses = [createDepartmentHeadTextResponse()]
   return {
     scope: createFacultySummaryResponse().scope,
     period: createFacultySummaryResponse().period,
@@ -820,7 +900,9 @@ export function createFacultyTemplateDetailResponse(
               template_question_id: 201,
               prompt: 'What helped your learning the most?',
               average_qualitative_score: 0.93,
-              responses: [createStudentTextResponse()],
+              response_count: studentResponses.length,
+              sentiment_counts: createSentimentCounts(studentResponses),
+              responses: studentResponses,
             },
           ],
         },
@@ -854,7 +936,9 @@ export function createFacultyTemplateDetailResponse(
               template_question_id: 2021,
               prompt: 'What should this faculty member improve next?',
               average_qualitative_score: 0.78,
-              responses: [createDepartmentHeadTextResponse()],
+              response_count: departmentResponses.length,
+              sentiment_counts: createSentimentCounts(departmentResponses),
+              responses: departmentResponses,
             },
           ],
         },
@@ -874,6 +958,8 @@ export function createFacultyTemplateDetailResponse(
 export function createDepartmentTemplateDetailResponse(
   overrides: Partial<DepartmentTemplateDetailResponse> = {},
 ): DepartmentTemplateDetailResponse {
+  const studentResponses = [createStudentTextResponse()]
+  const departmentResponses = [createDepartmentHeadTextResponse()]
   return {
     scope: createDepartmentSummaryResponse().scope,
     period: createFacultySummaryResponse().period,
@@ -939,7 +1025,9 @@ export function createDepartmentTemplateDetailResponse(
               template_question_id: 401,
               prompt: 'What should faculty keep doing?',
               average_qualitative_score: 0.88,
-              responses: [createStudentTextResponse()],
+              response_count: studentResponses.length,
+              sentiment_counts: createSentimentCounts(studentResponses),
+              responses: studentResponses,
             },
           ],
         },
@@ -973,7 +1061,9 @@ export function createDepartmentTemplateDetailResponse(
               template_question_id: 402,
               prompt: 'Department leadership note',
               average_qualitative_score: 0.74,
-              responses: [createDepartmentHeadTextResponse()],
+              response_count: departmentResponses.length,
+              sentiment_counts: createSentimentCounts(departmentResponses),
+              responses: departmentResponses,
             },
           ],
         },
@@ -993,6 +1083,14 @@ export function createDepartmentTemplateDetailResponse(
 export function createUniversityTemplateDetailResponse(
   overrides: Partial<UniversityTemplateDetailResponse> = {},
 ): UniversityTemplateDetailResponse {
+  const combinedResponses = [
+    createStudentTextResponse(),
+    createDepartmentHeadTextResponse({
+      analysis_response_id: 803,
+      text: 'Institution remark line 1\nInstitution remark line 2',
+      sentiment_label: 'positive',
+    }),
+  ]
   return {
     scope: createUniversitySummaryResponse().scope,
     period: createFacultySummaryResponse().period,
@@ -1058,14 +1156,9 @@ export function createUniversityTemplateDetailResponse(
               template_question_id: 601,
               prompt: 'What stood out this term?',
               average_qualitative_score: 0.85,
-              responses: [
-                createStudentTextResponse(),
-                createDepartmentHeadTextResponse({
-                  analysis_response_id: 803,
-                  text: 'Institution remark line 1\nInstitution remark line 2',
-                  sentiment_label: 'positive',
-                }),
-              ],
+              response_count: combinedResponses.length,
+              sentiment_counts: createSentimentCounts(combinedResponses),
+              responses: combinedResponses,
             },
           ],
         },
@@ -1078,6 +1171,97 @@ export function createUniversityTemplateDetailResponse(
     self_available: null,
     subject_options: [],
     selected_subject_id: null,
+    ...overrides,
+  }
+}
+
+export function createFacultyOpenEndedResponsesPage(
+  overrides: Partial<AnalysisOpenEndedResponsesPage> = {},
+): AnalysisOpenEndedResponsesPage {
+  const items: AnalysisOpenEndedResponseItem[] = [
+    {
+      ...createStudentTextResponse(),
+      template_question_id: 201,
+      prompt: 'What helped your learning the most?',
+      section_label: 'Student Evaluation',
+    },
+    {
+      ...createDepartmentHeadTextResponse(),
+      template_question_id: 2021,
+      prompt: 'What should this faculty member improve next?',
+      section_label: 'Department Head Evaluation',
+    },
+  ]
+  return {
+    items,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: items.length,
+      total_pages: 1,
+    },
+    ...overrides,
+  }
+}
+
+export function createDepartmentOpenEndedResponsesPage(
+  overrides: Partial<AnalysisOpenEndedResponsesPage> = {},
+): AnalysisOpenEndedResponsesPage {
+  const items: AnalysisOpenEndedResponseItem[] = [
+    {
+      ...createStudentTextResponse(),
+      template_question_id: 401,
+      prompt: 'What should faculty keep doing?',
+      section_label: 'Student Evaluation',
+    },
+    {
+      ...createDepartmentHeadTextResponse(),
+      template_question_id: 402,
+      prompt: 'Department leadership note',
+      section_label: 'Department Head Evaluation',
+    },
+  ]
+  return {
+    items,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: items.length,
+      total_pages: 1,
+    },
+    ...overrides,
+  }
+}
+
+export function createUniversityOpenEndedResponsesPage(
+  overrides: Partial<AnalysisOpenEndedResponsesPage> = {},
+): AnalysisOpenEndedResponsesPage {
+  const items: AnalysisOpenEndedResponseItem[] = [
+    {
+      ...createStudentTextResponse(),
+      template_question_id: 601,
+      prompt: 'What stood out this term?',
+      section_label: 'Combined',
+    },
+    {
+      ...createDepartmentHeadTextResponse({
+        analysis_response_id: 803,
+        text: 'Institution remark line 1\nInstitution remark line 2',
+        sentiment_label: 'positive',
+      }),
+      template_question_id: 601,
+      prompt: 'What stood out this term?',
+      section_label: 'Combined',
+    },
+  ]
+  return {
+    items,
+    pagination: {
+      page: 1,
+      page_size: 5,
+      total_items: items.length,
+      total_pages: 1,
+    },
     ...overrides,
   }
 }
@@ -1316,10 +1500,10 @@ export function createUniversityDashboardResponse(
         { normalized_keyphrase: 'late feedback', frequency: 16, sentiment_label: 'negative' },
       ],
       comparison_chart: {
-        title: 'Department Scores',
+        title: 'Major Department Scores',
         items: [
-          { label: 'College of Computer Studies', overall_score: 0.802, highlighted: false },
-          { label: 'College of Nursing', overall_score: 0.776, highlighted: false },
+          { label: 'Health Sciences', overall_score: 0.802, highlighted: false },
+          { label: 'Professional Studies', overall_score: 0.776, highlighted: false },
         ],
         is_single_member_scope: false,
       },
@@ -1419,15 +1603,24 @@ export function createAnalysisRunDetail(
       skipped: 1,
       failed: 1,
     },
-    fallback_summary: {
-      response_gemini_count: 1,
-      response_primary_fallback_count: 1,
-      keyphrase_gemini_count: 0,
-      keyphrase_primary_fallback_count: 0,
-      total_fallback_count: 2,
-    },
     error_count: 1,
     error_summary: [{ code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE', message: 'Batch 3 timed out.' }],
+    issues: [
+      {
+        severity: 'medium',
+        title: 'Part of the run timed out and was skipped',
+        summary:
+          'One batch exceeded its processing window or hit a temporary worker problem. The rest of the run may still be usable.',
+        recommended_action:
+          'Retry the run. If the same batch keeps failing, contact technical support with the run details.',
+        affected_batch: 2,
+        technical_code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+        technical_details: {
+          code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+          message: 'Batch 3 timed out.',
+        },
+      },
+    ],
     ...overrides,
   }
 }
@@ -1439,36 +1632,42 @@ export function installAnalysisResultsHandlers({
   facultyDetail = createFacultyDetailResponse(),
   facultyOverview = createFacultyOverviewResponse(),
   facultyTemplateDetail = createFacultyTemplateDetailResponse(),
+  facultyOpenEndedResponses = createFacultyOpenEndedResponsesPage(),
   departmentRecords = createDepartmentRecordsResponse(),
   departmentDashboard = createDepartmentDashboardResponse(),
   departmentSummary = createDepartmentSummaryResponse(),
   departmentDetail = createDepartmentDetailResponse(),
   departmentOverview = createDepartmentOverviewResponse(),
   departmentTemplateDetail = createDepartmentTemplateDetailResponse(),
+  departmentOpenEndedResponses = createDepartmentOpenEndedResponsesPage(),
   universityRecords = createUniversityRecordsResponse(),
   universityDashboard = createUniversityDashboardResponse(),
   universitySummary = createUniversitySummaryResponse(),
   universityDetail = createUniversityDetailResponse(),
   universityOverview = createUniversityOverviewResponse(),
   universityTemplateDetail = createUniversityTemplateDetailResponse(),
+  universityOpenEndedResponses = createUniversityOpenEndedResponsesPage(),
   onFacultyRecordsRequest,
   onFacultyDashboardRequest,
   onFacultySummaryRequest,
   onFacultyDetailRequest,
   onFacultyOverviewRequest,
   onFacultyTemplateDetailRequest,
+  onFacultyOpenEndedResponsesRequest,
   onDepartmentRecordsRequest,
   onDepartmentDashboardRequest,
   onDepartmentSummaryRequest,
   onDepartmentDetailRequest,
   onDepartmentOverviewRequest,
   onDepartmentTemplateDetailRequest,
+  onDepartmentOpenEndedResponsesRequest,
   onUniversityRecordsRequest,
   onUniversityDashboardRequest,
   onUniversitySummaryRequest,
   onUniversityDetailRequest,
   onUniversityOverviewRequest,
   onUniversityTemplateDetailRequest,
+  onUniversityOpenEndedResponsesRequest,
 }: {
   facultyRecords?: FacultyRecordsResponse
   facultyDashboard?: FacultyDashboardResponse
@@ -1476,36 +1675,42 @@ export function installAnalysisResultsHandlers({
   facultyDetail?: FacultyDetailResponse
   facultyOverview?: FacultyOverviewResponse
   facultyTemplateDetail?: FacultyTemplateDetailResponse
+  facultyOpenEndedResponses?: AnalysisOpenEndedResponsesPage
   departmentRecords?: DepartmentRecordsResponse
   departmentDashboard?: DepartmentDashboardResponse
   departmentSummary?: DepartmentSummaryResponse
   departmentDetail?: DepartmentDetailResponse
   departmentOverview?: DepartmentOverviewResponse
   departmentTemplateDetail?: DepartmentTemplateDetailResponse
+  departmentOpenEndedResponses?: AnalysisOpenEndedResponsesPage
   universityRecords?: UniversityRecordsResponse
   universityDashboard?: UniversityDashboardResponse
   universitySummary?: UniversitySummaryResponse
   universityDetail?: UniversityDetailResponse
   universityOverview?: UniversityOverviewResponse
   universityTemplateDetail?: UniversityTemplateDetailResponse
+  universityOpenEndedResponses?: AnalysisOpenEndedResponsesPage
   onFacultyRecordsRequest?: (request: Request) => void
   onFacultyDashboardRequest?: (request: Request) => void
   onFacultySummaryRequest?: (request: Request) => void
   onFacultyDetailRequest?: (request: Request) => void
   onFacultyOverviewRequest?: (request: Request) => void
   onFacultyTemplateDetailRequest?: (request: Request) => void
+  onFacultyOpenEndedResponsesRequest?: (request: Request) => void
   onDepartmentRecordsRequest?: (request: Request) => void
   onDepartmentDashboardRequest?: (request: Request) => void
   onDepartmentSummaryRequest?: (request: Request) => void
   onDepartmentDetailRequest?: (request: Request) => void
   onDepartmentOverviewRequest?: (request: Request) => void
   onDepartmentTemplateDetailRequest?: (request: Request) => void
+  onDepartmentOpenEndedResponsesRequest?: (request: Request) => void
   onUniversityRecordsRequest?: (request: Request) => void
   onUniversityDashboardRequest?: (request: Request) => void
   onUniversitySummaryRequest?: (request: Request) => void
   onUniversityDetailRequest?: (request: Request) => void
   onUniversityOverviewRequest?: (request: Request) => void
   onUniversityTemplateDetailRequest?: (request: Request) => void
+  onUniversityOpenEndedResponsesRequest?: (request: Request) => void
 } = {}) {
   server.use(
     http.get(
@@ -1551,6 +1756,15 @@ export function installAnalysisResultsHandlers({
       },
     ),
     http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/faculty/open-ended-responses`,
+      ({ request }) => {
+        onFacultyOpenEndedResponsesRequest?.(request)
+        return HttpResponse.json(
+          buildOpenEndedResponsesPageForRequest(facultyOpenEndedResponses, request),
+        )
+      },
+    ),
+    http.get(
       `${API_BASE_URL}/api/v1/evaluations/analysis/results/department/records`,
       ({ request }) => {
         onDepartmentRecordsRequest?.(request)
@@ -1590,6 +1804,15 @@ export function installAnalysisResultsHandlers({
       ({ request }) => {
         onDepartmentTemplateDetailRequest?.(request)
         return HttpResponse.json(departmentTemplateDetail)
+      },
+    ),
+    http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/department/open-ended-responses`,
+      ({ request }) => {
+        onDepartmentOpenEndedResponsesRequest?.(request)
+        return HttpResponse.json(
+          buildOpenEndedResponsesPageForRequest(departmentOpenEndedResponses, request),
+        )
       },
     ),
     http.get(
@@ -1634,6 +1857,15 @@ export function installAnalysisResultsHandlers({
         return HttpResponse.json(universityTemplateDetail)
       },
     ),
+    http.get(
+      `${API_BASE_URL}/api/v1/evaluations/analysis/results/university/open-ended-responses`,
+      ({ request }) => {
+        onUniversityOpenEndedResponsesRequest?.(request)
+        return HttpResponse.json(
+          buildOpenEndedResponsesPageForRequest(universityOpenEndedResponses, request),
+        )
+      },
+    ),
   )
 }
 
@@ -1657,6 +1889,39 @@ export function installAnalysisRunHandlers(options?: {
                 ? [{ code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE', message: 'One batch was skipped.' }]
                 : run.status === 'failed'
                   ? [{ code: 'ANALYSIS_RUN_FAILED', message: 'The orchestrator aborted.' }]
+                  : [],
+            issues:
+              run.status === 'completed_partial'
+                ? [
+                    {
+                      severity: 'medium',
+                      title: 'Part of the run timed out and was skipped',
+                      summary:
+                        'One batch exceeded its processing window or hit a temporary worker problem. The rest of the run may still be usable.',
+                      recommended_action:
+                        'Retry the run. If the same batch keeps failing, contact technical support with the run details.',
+                      affected_batch: 0,
+                      technical_code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+                      technical_details: {
+                        code: 'ANALYSIS_BATCH_TRANSIENT_FAILURE',
+                        message: 'One batch was skipped.',
+                      },
+                    },
+                  ]
+                : run.status === 'failed'
+                  ? [
+                      {
+                        severity: 'high',
+                        title: 'Analysis run needs attention',
+                        summary: 'The orchestrator aborted.',
+                        recommended_action: 'Review the run details and retry if needed.',
+                        technical_code: 'ANALYSIS_RUN_FAILED',
+                        technical_details: {
+                          code: 'ANALYSIS_RUN_FAILED',
+                          message: 'The orchestrator aborted.',
+                        },
+                      },
+                    ]
                   : [],
             error_count: run.status === 'completed' ? 0 : 1,
           }),
@@ -1748,15 +2013,9 @@ export function installAnalysisRunHandlers(options?: {
           skipped: 0,
           failed: 0,
         },
-        fallback_summary: {
-          response_gemini_count: 0,
-          response_primary_fallback_count: 0,
-          keyphrase_gemini_count: 0,
-          keyphrase_primary_fallback_count: 0,
-          total_fallback_count: 0,
-        },
         error_count: 0,
         error_summary: [],
+        issues: [],
       }
       runState.details[runId] = nextDetail
       runState.runs = {

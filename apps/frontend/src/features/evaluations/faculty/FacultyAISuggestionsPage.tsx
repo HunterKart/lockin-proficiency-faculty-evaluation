@@ -9,10 +9,13 @@ import type {
   AISuggestionSavedRunSummary,
   FacultyAISuggestionsGeneratePayload,
   FacultyAISuggestionsGenerateResponse,
+  FacultyAISuggestionsReadinessResponse,
 } from '@/api/evaluations/ai-suggestions'
 import type { AnalysisResultEvaluatorSource, FacultyRecordItem } from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -45,6 +48,7 @@ import {
 import {
   facultyAISuggestionRunDetailQueryOptions,
   facultyAISuggestionRunsQueryOptions,
+  useFacultyAISuggestionReadiness,
   useFacultyAISuggestionRunMutations,
   useGenerateFacultyAISuggestions,
 } from '@/hooks/useFacultyAISuggestions'
@@ -140,7 +144,10 @@ function buildErrorMessage(error: unknown): string {
 }
 
 function buildEmptyStateMessage(
-  result: FacultyAISuggestionsGenerateResponse | null,
+  result:
+    | Pick<FacultyAISuggestionsGenerateResponse, 'empty_state'>
+    | Pick<FacultyAISuggestionsReadinessResponse, 'empty_state'>
+    | null,
   timeMode: TimeMode,
 ): string {
   const reason = result?.empty_state.reason
@@ -364,6 +371,16 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
       pageSize,
     ],
   )
+  const readinessEnabled = mode === 'generate' && activePeriodId != null
+  const readinessQuery = useFacultyAISuggestionReadiness(
+    {
+      period_id: activePeriodId ?? 0,
+      subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+      evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+    },
+    readinessEnabled,
+  )
+  const readinessResponse = readinessQuery.data ?? null
 
   const updateRouteSearch = (updates: Partial<FacultyAISuggestionsRouteSearch>, replace = true) => {
     const nextSearch = normalizeRouteSearch({
@@ -396,8 +413,21 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
 
   const canGenerate =
     !generateMutation.isPending &&
-    activePeriodId != null &&
-    (timeMode === 'current_period' || specificPeriodId.length > 0)
+    readinessEnabled &&
+    !readinessQuery.isPending &&
+    !readinessQuery.isFetching &&
+    !readinessQuery.isError &&
+    !readinessResponse?.empty_state.is_empty
+
+  const readinessMessage = !readinessEnabled
+    ? null
+    : readinessQuery.isPending || readinessQuery.isFetching
+      ? 'Checking analyzed comment availability…'
+      : readinessQuery.isError
+        ? buildErrorMessage(readinessQuery.error)
+        : readinessResponse?.empty_state.is_empty
+          ? buildEmptyStateMessage(readinessResponse, timeMode)
+          : null
 
   async function submitGeneration(
     overrides: Partial<FacultyAISuggestionsGeneratePayload> = {},
@@ -484,28 +514,6 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
   }
 
   const renderList = () => {
-    if (listQuery.isPending && !listQuery.data) {
-      return (
-        <section className="rounded-2xl border border-border bg-card px-6 py-10 shadow-sm">
-          <div className="flex items-center gap-3 text-muted-foreground">
-            <LoaderCircle className="size-5 animate-spin" />
-            <p className="text-sm font-medium">Loading saved AI suggestions…</p>
-          </div>
-        </section>
-      )
-    }
-    if (listQuery.isError) {
-      return <ErrorState message={buildErrorMessage(listQuery.error)} />
-    }
-    if (!listQuery.data || listQuery.data.data.length === 0) {
-      return (
-        <EmptyState
-          title="No saved AI suggestions yet"
-          message="Generate your first AI suggestion run to start building a reusable history of saved outputs and exports."
-        />
-      )
-    }
-
     return (
       <section className="space-y-4">
         <div className="rounded-2xl border border-border bg-card p-5 shadow-sm">
@@ -546,111 +554,140 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {listQuery.data.data.map((run) => (
-                  <TableRow key={run.id}>
-                    <TableCell className="align-top text-sm text-muted-foreground">
-                      {new Date(run.generated_at).toLocaleString()}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <p className="text-sm font-medium text-foreground">
-                        {buildAcademicTermLabel(run)}
-                      </p>
-                    </TableCell>
-                    <TableCell className="align-top text-sm text-muted-foreground">
-                      {run.evaluator_source.selected === 'department_head'
-                        ? 'Department Head'
-                        : run.evaluator_source.selected === 'student'
-                          ? 'Students'
-                          : 'Combined'}
-                    </TableCell>
-                    <TableCell className="align-top text-sm text-muted-foreground">
-                      {run.respondent_count}
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <Badge variant={run.status === 'archived' ? 'outline' : 'secondary'}>
-                        {run.status === 'archived' ? 'Archived' : 'Active'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="align-top">
-                      <div className="flex justify-end gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="size-8"
-                          aria-label={`View saved AI suggestion ${run.id}`}
-                          onClick={() =>
-                            updateRouteSearch(
-                              {
-                                aiSuggestionsMode: 'detail',
-                                aiSuggestionId: String(run.id),
-                              },
-                              false,
-                            )
-                          }
-                        >
-                          <Eye className="size-4" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="icon"
-                          className="size-8"
-                          aria-label={`Export saved AI suggestion ${run.id} to PDF`}
-                          onClick={() => void handleExport(run.id)}
-                        >
-                          <Download className="size-4" aria-hidden="true" />
-                        </Button>
-                        {run.can_archive ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="size-8"
-                            aria-label={`Archive saved AI suggestion ${run.id}`}
-                            onClick={() => setArchiveTarget(run)}
-                          >
-                            <Archive className="size-4" aria-hidden="true" />
-                          </Button>
-                        ) : null}
-                        {run.can_delete ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="icon"
-                            className="size-8"
-                            aria-label={`Delete saved AI suggestion ${run.id}`}
-                            onClick={() => setDeleteTarget(run)}
-                          >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </Button>
-                        ) : null}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
+                {listQuery.isPending && !listQuery.data ? (
+                  <PageTableMessageRow colSpan={6} pageSize={pagination.pageSize}>
+                    <div className="flex items-center gap-3 text-muted-foreground">
+                      <LoaderCircle className="size-5 animate-spin" />
+                      <p className="text-sm font-medium">Loading saved AI suggestions…</p>
+                    </div>
+                  </PageTableMessageRow>
+                ) : listQuery.isError ? (
+                  <PageTableMessageRow colSpan={6} pageSize={pagination.pageSize}>
+                    <ErrorState message={buildErrorMessage(listQuery.error)} />
+                  </PageTableMessageRow>
+                ) : !listQuery.data || listQuery.data.data.length === 0 ? (
+                  <PageTableMessageRow colSpan={6} pageSize={pagination.pageSize}>
+                    <EmptyState
+                      title="No saved AI suggestions yet"
+                      message="Generate your first AI suggestion run to start building a reusable history of saved outputs and exports."
+                    />
+                  </PageTableMessageRow>
+                ) : (
+                  <>
+                    {listQuery.data.data.map((run) => (
+                      <TableRow key={run.id}>
+                        <TableCell className="align-top text-sm text-muted-foreground">
+                          {new Date(run.generated_at).toLocaleString()}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <p className="text-sm font-medium text-foreground">
+                            {buildAcademicTermLabel(run)}
+                          </p>
+                        </TableCell>
+                        <TableCell className="align-top text-sm text-muted-foreground">
+                          {run.evaluator_source.selected === 'department_head'
+                            ? 'Department Head'
+                            : run.evaluator_source.selected === 'student'
+                              ? 'Students'
+                              : 'Combined'}
+                        </TableCell>
+                        <TableCell className="align-top text-sm text-muted-foreground">
+                          {run.respondent_count}
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <Badge variant={run.status === 'archived' ? 'outline' : 'secondary'}>
+                            {run.status === 'archived' ? 'Archived' : 'Active'}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="align-top">
+                          <div className="flex justify-end gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`View saved AI suggestion ${run.id}`}
+                              onClick={() =>
+                                updateRouteSearch(
+                                  {
+                                    aiSuggestionsMode: 'detail',
+                                    aiSuggestionId: String(run.id),
+                                  },
+                                  false,
+                                )
+                              }
+                            >
+                              <Eye className="size-4" aria-hidden="true" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`Export saved AI suggestion ${run.id} to PDF`}
+                              onClick={() => void handleExport(run.id)}
+                            >
+                              <Download className="size-4" aria-hidden="true" />
+                            </Button>
+                            {run.can_archive ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className="size-8"
+                                aria-label={`Archive saved AI suggestion ${run.id}`}
+                                onClick={() => setArchiveTarget(run)}
+                              >
+                                <Archive className="size-4" aria-hidden="true" />
+                              </Button>
+                            ) : null}
+                            {run.can_delete ? (
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="icon"
+                                className="size-8"
+                                aria-label={`Delete saved AI suggestion ${run.id}`}
+                                onClick={() => setDeleteTarget(run)}
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </Button>
+                            ) : null}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {PageTableFillerRows({
+                      colSpan: 6,
+                      rowCount: listQuery.data.data.length,
+                      pageSize: pagination.pageSize,
+                    })}
+                  </>
+                )}
               </TableBody>
             </Table>
           </div>
-          <div className="border-t border-border px-5 py-4">
-            <TablePagination
-              pagination={pagination}
-              onPageChange={(nextPage) =>
-                updateRouteSearch({ aiSuggestionsPage: String(nextPage) }, false)
-              }
-              onPageSizeChange={(nextPageSize) =>
-                updateRouteSearch(
-                  {
-                    aiSuggestionsPage: '1',
-                    aiSuggestionsPageSize: String(nextPageSize),
-                  },
-                  false,
-                )
-              }
-              isUpdating={listQuery.isFetching}
-              updatingLabel="Refreshing runs…"
-            />
-          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-5 py-4">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={(nextPage) =>
+                  updateRouteSearch({ aiSuggestionsPage: String(nextPage) }, false)
+                }
+                onPageSizeChange={(nextPageSize) =>
+                  updateRouteSearch(
+                    {
+                      aiSuggestionsPage: '1',
+                      aiSuggestionsPageSize: String(nextPageSize),
+                    },
+                    false,
+                  )
+                }
+                isUpdating={listQuery.isFetching}
+                updatingLabel="Refreshing runs…"
+              />
+            </div>
+          ) : null}
         </section>
       </section>
     )
@@ -764,19 +801,31 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                   })}
                 </div>
               </div>
-              <Button
-                type="button"
-                className="min-w-44"
-                onClick={() => void submitGeneration()}
-                disabled={!canGenerate}
-              >
-                {generateMutation.isPending ? (
-                  <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="size-4" aria-hidden="true" />
-                )}
-                Generate Suggestions
-              </Button>
+              <div className="flex max-w-md flex-col items-end gap-2 text-right">
+                <Button
+                  type="button"
+                  className="min-w-44"
+                  onClick={() => void submitGeneration()}
+                  disabled={!canGenerate}
+                >
+                  {generateMutation.isPending ? (
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Sparkles className="size-4" aria-hidden="true" />
+                  )}
+                  Generate Suggestions
+                </Button>
+                {readinessMessage ? (
+                  <p
+                    className={cn(
+                      'text-sm leading-6',
+                      readinessQuery.isError ? 'text-destructive' : 'text-muted-foreground',
+                    )}
+                  >
+                    {readinessMessage}
+                  </p>
+                ) : null}
+              </div>
             </div>
           </div>
         </div>

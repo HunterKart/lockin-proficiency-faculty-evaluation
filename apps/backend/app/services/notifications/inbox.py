@@ -9,6 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.timezone import now
 from app.models.notification import Notification, NotificationStatus
 from app.schemas.notifications import NotificationItem, NotificationListResponse
+from app.services.university_setup_import_notifications import (
+    UNIVERSITY_SETUP_IMPORT_COMPLETED_NOTIFICATION,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +35,9 @@ def _detail_from_content(content: str) -> str:
     return content.split(':', 1)[1].strip()
 
 
-def _assignment_target(notification: Notification) -> tuple[str | None, dict[str, str] | None]:
+def _assignment_target(
+    notification: Notification,
+) -> tuple[str | None, dict[str, str] | None]:
     if notification.recipient_type == 'Student':
         return '/student/dashboard', {'view': 'home'}
     if notification.recipient_type == 'DepartmentHead':
@@ -42,7 +47,9 @@ def _assignment_target(notification: Notification) -> tuple[str | None, dict[str
     return None, None
 
 
-def _analysis_target(notification: Notification) -> tuple[str | None, dict[str, str] | None]:
+def _analysis_target(
+    notification: Notification,
+) -> tuple[str | None, dict[str, str] | None]:
     if notification.recipient_type == 'Faculty':
         return '/faculty/dashboard', {'view': 'evaluation_insights'}
     if notification.recipient_type == 'DepartmentHead':
@@ -52,13 +59,17 @@ def _analysis_target(notification: Notification) -> tuple[str | None, dict[str, 
     return None, None
 
 
-def _analysis_run_target(notification: Notification) -> tuple[str | None, dict[str, str] | None]:
+def _analysis_run_target(
+    notification: Notification,
+) -> tuple[str | None, dict[str, str] | None]:
     if notification.recipient_type == 'UniversityAdmin':
         return '/university-admin/dashboard', {'view': 'analysis_runs'}
     return None, None
 
 
-def _present_registration_notification(notification: Notification) -> _NotificationPresentation:
+def _present_registration_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     detail = _detail_from_content(notification.content)
     title_map = {
         'UNIVERSITY_REQUEST_APPROVED': f'{detail} approved',
@@ -112,7 +123,9 @@ def _present_registration_notification(notification: Notification) -> _Notificat
     )
 
 
-def _present_assignment_notification(notification: Notification) -> _NotificationPresentation:
+def _present_assignment_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     title_map = {
         'EVALUATION_ASSIGNMENT_SCHEDULED': 'Evaluation assignment scheduled',
         'EVALUATION_ASSIGNMENT_UPDATED': 'Evaluation assignment updated',
@@ -142,7 +155,9 @@ def _present_assignment_notification(notification: Notification) -> _Notificatio
     )
 
 
-def _present_analysis_notification(notification: Notification) -> _NotificationPresentation:
+def _present_analysis_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
     title_map = {
         'EVALUATION_ANALYSIS_RUN_FAILED': 'Evaluation analysis run failed',
         'EVALUATION_ANALYSIS_RUN_COMPLETED_PARTIAL': 'Evaluation analysis completed with warnings',
@@ -169,8 +184,39 @@ def _present_analysis_notification(notification: Notification) -> _NotificationP
     )
 
 
+def _present_import_notification(
+    notification: Notification,
+) -> _NotificationPresentation:
+    metadata = _metadata(notification)
+    import_type = str(metadata.get('importType') or 'import').replace('_', ' ')
+    import_label = import_type.title()
+    session_id = str(metadata.get('sessionId') or '').strip()
+    if notification.action_type == UNIVERSITY_SETUP_IMPORT_COMPLETED_NOTIFICATION:
+        title = f'{import_label} completed'
+        badge_label = 'Completed'
+        badge_tone = 'success'
+    else:
+        title = f'{import_label} failed'
+        badge_label = 'Failed'
+        badge_tone = 'danger'
+    action_search = {'view': 'university_setup_overview'}
+    if session_id:
+        action_search['importSessionId'] = session_id
+    return _NotificationPresentation(
+        title=title,
+        content=notification.content,
+        badge_label=badge_label,
+        badge_tone=badge_tone,
+        action_label='Open',
+        action_path='/university-admin/dashboard',
+        action_search=action_search,
+    )
+
+
 def _present_notification(notification: Notification) -> _NotificationPresentation:
     _ = _metadata(notification)
+    if notification.action_type.startswith('UNIVERSITY_SETUP_IMPORT_'):
+        return _present_import_notification(notification)
     if notification.action_type.startswith('UNIVERSITY_'):
         return _present_registration_notification(notification)
     if notification.action_type.startswith('EVALUATION_ASSIGNMENT_'):
@@ -240,6 +286,7 @@ class NotificationInboxService:
                     action_label=presentation.action_label,
                     action_path=presentation.action_path,
                     action_search=presentation.action_search,
+                    metadata=_metadata(notification) or None,
                 )
             )
 

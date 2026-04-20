@@ -1,4 +1,9 @@
 import { apiClient } from '@/api/client'
+import type {
+  UniversitySetupImportDiscardResponse,
+  UniversitySetupImportStatus,
+  UniversitySetupPagination,
+} from '@/api/university-admin/university-setup-imports'
 
 export type UniversitySetupProgram = {
   id: number
@@ -35,15 +40,19 @@ export type DepartmentsProgramsResponse = {
   departments: UniversitySetupDepartment[]
   majorDepartments: MajorDepartmentOption[]
   headUsers: HeadUserOption[]
+  pagination: UniversitySetupPagination
 }
 
 export type DepartmentsProgramsImportRow = {
   rowNumber: number
-  rowType: 'department' | 'program'
+  rowType: 'major_department' | 'department' | 'program'
   entityCode: string
   entityName: string
   majorDepartmentAlias: string | null
   departmentAlias: string | null
+  headSchoolId: string | null
+  headFirstName: string | null
+  headLastName: string | null
 }
 
 export type DepartmentsProgramsImportRowPreview = DepartmentsProgramsImportRow & {
@@ -53,26 +62,17 @@ export type DepartmentsProgramsImportRowPreview = DepartmentsProgramsImportRow &
 
 export type DepartmentsProgramsImportDuplicateMatch = {
   rowNumber: number
-  rowType: 'department' | 'program'
+  rowType: 'major_department' | 'department' | 'program'
+  duplicateKind: 'major_department' | 'department' | 'program' | 'head_user'
   entityCode: string
   entityName: string
   existingId: number
   existingName: string
 }
 
-export type DepartmentsProgramsImportAnalyzeResponse = {
-  rowsDetected: number
-  validRows: number
-  warningCount: number
-  errorCount: number
-  globalErrors: string[]
-  rows: DepartmentsProgramsImportRowPreview[]
-  duplicateMatches: DepartmentsProgramsImportDuplicateMatch[]
-}
-
 export type DepartmentsProgramsImportApplyPayload = {
+  sessionId: number
   duplicateMode: 'replace' | 'skip'
-  rows: DepartmentsProgramsImportRow[]
 }
 
 export type DepartmentsProgramsImportApplyResponse = {
@@ -80,12 +80,47 @@ export type DepartmentsProgramsImportApplyResponse = {
   validRows: number
   warningCount: number
   errorCount: number
+  majorDepartmentsCreated: number
+  majorDepartmentsUpdated: number
+  majorDepartmentsSkipped: number
   departmentsCreated: number
   departmentsUpdated: number
   departmentsSkipped: number
   programsCreated: number
   programsUpdated: number
   programsSkipped: number
+  headUsersCreated: number
+  headUsersUpdated: number
+  headUsersSkipped: number
+}
+
+export type DepartmentsProgramsImportSession = {
+  sessionId: number
+  status: UniversitySetupImportStatus
+  sourceFilename: string
+  rowsDetected: number
+  validRows: number
+  warningCount: number
+  errorCount: number
+  globalErrors: string[]
+  lastErrorCode: string | null
+  lastErrorMessage: string | null
+  hasStagedRows: boolean
+  createdAt: string
+  updatedAt: string
+  completedAt: string | null
+  expiresAt: string
+  duplicateMatches: DepartmentsProgramsImportDuplicateMatch[]
+  result: DepartmentsProgramsImportApplyResponse | null
+}
+
+export type DepartmentsProgramsImportSessionLookupResponse = {
+  session: DepartmentsProgramsImportSession | null
+}
+
+export type DepartmentsProgramsImportRowsResponse = {
+  rows: DepartmentsProgramsImportRowPreview[]
+  pagination: UniversitySetupPagination
 }
 
 export type DepartmentPayload = {
@@ -105,19 +140,32 @@ export type ProgramPayload = {
   programCode: string
 }
 
-export async function listDepartmentsPrograms(): Promise<DepartmentsProgramsResponse> {
+export async function listDepartmentsPrograms(params?: {
+  q?: string
+  majorDepartmentId?: number | null
+  page?: number
+  pageSize?: number
+}): Promise<DepartmentsProgramsResponse> {
   const response = await apiClient.get<DepartmentsProgramsResponse>(
     '/api/v1/university-admin/university-setup/departments-programs',
+    {
+      params: {
+        q: params?.q ?? '',
+        majorDepartmentId: params?.majorDepartmentId ?? undefined,
+        page: params?.page ?? 1,
+        pageSize: params?.pageSize ?? 25,
+      },
+    },
   )
   return response.data
 }
 
 export async function analyzeDepartmentsProgramsImport(
   file: File,
-): Promise<DepartmentsProgramsImportAnalyzeResponse> {
+): Promise<DepartmentsProgramsImportSession> {
   const formData = new FormData()
   formData.append('file', file)
-  const response = await apiClient.post<DepartmentsProgramsImportAnalyzeResponse>(
+  const response = await apiClient.post<DepartmentsProgramsImportSession>(
     '/api/v1/university-admin/university-setup/departments-programs/import/analyze',
     formData,
     { headers: { 'Content-Type': 'multipart/form-data' } },
@@ -127,10 +175,56 @@ export async function analyzeDepartmentsProgramsImport(
 
 export async function applyDepartmentsProgramsImport(
   payload: DepartmentsProgramsImportApplyPayload,
-): Promise<DepartmentsProgramsImportApplyResponse> {
-  const response = await apiClient.post<DepartmentsProgramsImportApplyResponse>(
+): Promise<DepartmentsProgramsImportSession> {
+  const response = await apiClient.post<DepartmentsProgramsImportSession>(
     '/api/v1/university-admin/university-setup/departments-programs/import/apply',
     payload,
+  )
+  return response.data
+}
+
+export async function getActiveDepartmentsProgramsImportSession(): Promise<DepartmentsProgramsImportSession | null> {
+  const response = await apiClient.get<DepartmentsProgramsImportSessionLookupResponse>(
+    '/api/v1/university-admin/university-setup/departments-programs/import/sessions/active',
+  )
+  return response.data.session
+}
+
+export async function getDepartmentsProgramsImportSession(
+  sessionId: number,
+): Promise<DepartmentsProgramsImportSession> {
+  const response = await apiClient.get<DepartmentsProgramsImportSession>(
+    `/api/v1/university-admin/university-setup/departments-programs/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function discardDepartmentsProgramsImportSession(
+  sessionId: number,
+): Promise<UniversitySetupImportDiscardResponse> {
+  const response = await apiClient.delete<UniversitySetupImportDiscardResponse>(
+    `/api/v1/university-admin/university-setup/departments-programs/import/sessions/${sessionId}`,
+  )
+  return response.data
+}
+
+export async function listDepartmentsProgramsImportRows(params: {
+  sessionId: number
+  page: number
+  pageSize: number
+  status: 'all' | 'valid' | 'warning' | 'error' | 'issue'
+  rowType: 'all' | 'major_department' | 'department' | 'program'
+}): Promise<DepartmentsProgramsImportRowsResponse> {
+  const response = await apiClient.get<DepartmentsProgramsImportRowsResponse>(
+    `/api/v1/university-admin/university-setup/departments-programs/import/sessions/${params.sessionId}/rows`,
+    {
+      params: {
+        page: params.page,
+        pageSize: params.pageSize,
+        status: params.status,
+        rowType: params.rowType,
+      },
+    },
   )
   return response.data
 }

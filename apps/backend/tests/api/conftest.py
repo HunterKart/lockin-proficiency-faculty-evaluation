@@ -28,6 +28,17 @@ class AdminContext:
     pin: str | None = None
 
 
+@pytest.fixture(autouse=True)
+def _use_temp_university_setup_import_staging_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    staging_dir = tmp_path / 'university_setup_imports'
+    monkeypatch.setattr(
+        'app.services.university_setup_imports.import_staging_dir',
+        lambda: staging_dir,
+    )
+
+
 async def _seed_tenant_school_years(
     db_session: AsyncSession,
     *,
@@ -162,7 +173,7 @@ async def super_admin_context(
     context = await _create_context_user(
         db_session,
         university=university,
-        role=roles[RoleName.SUPER_ADMIN],
+        role=roles[RoleName.PLATFORM_ADMIN],
         password='SuperPass!2',
         pin=SUPER_ADMIN_PIN,
         username='sara.superadmin',

@@ -13,6 +13,7 @@ import {
 import { listUniversityDirectory } from '@/api/admin/universities'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { TablePagination } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import {
@@ -28,6 +29,7 @@ import SuperAdminMetricCard, {
 } from '@/features/super-admin/SuperAdminMetricCard'
 import SuperAdminRecentActivityDetailModal from '@/features/super-admin/SuperAdminRecentActivityDetailModal'
 import SuperAdminUniversityGrowthChart from '@/features/super-admin/SuperAdminUniversityGrowthChart'
+import { buildDashboardSearchForView, searchToObject } from '@/routes/dashboard-search'
 
 const DASHBOARD_POLL_INTERVAL = 15_000
 const GROWTH_POLL_INTERVAL = 5_000
@@ -39,18 +41,6 @@ const GROWTH_WINDOW_OPTIONS = [
 
 type MetricCardDefinition = SuperAdminMetricCardDefinition
 type GrowthWindowMonths = (typeof GROWTH_WINDOW_OPTIONS)[number]['value']
-
-function searchToObject(search: unknown): Record<string, unknown> {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  return search as Record<string, unknown>
-}
 
 function formatTimestamp(value: string): string {
   try {
@@ -156,7 +146,7 @@ export default function SuperAdminDashboard(): JSX.Element {
   const openRegistrationQueue = () => {
     navigate({
       to: pathname,
-      search: { ...currentSearch, view: 'university_registration_requests' },
+      search: buildDashboardSearchForView(currentSearch, 'university_registration_requests'),
     }).catch(() => {})
   }
   const openActivityDetail = (item: RecentActivityItem) => {
@@ -394,7 +384,14 @@ export default function SuperAdminDashboard(): JSX.Element {
           </div>
         ) : null}
 
-        {!dashboardQuery.isLoading && !dashboardQuery.isError ? (
+        {!dashboardQuery.isLoading &&
+        !dashboardQuery.isError &&
+        shouldRenderTablePagination({
+          page: safeActivityPage,
+          pageSize: activityPageSize,
+          totalItems: activityTotalItems,
+          totalPages: activityTotalPages,
+        }) ? (
           <div className="border-t border-border bg-background px-5 py-4 sm:px-6">
             <TablePagination
               pagination={{

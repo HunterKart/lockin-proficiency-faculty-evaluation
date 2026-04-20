@@ -87,16 +87,18 @@ describe('Protected dashboard routing', () => {
   })
 
   it('redirects unauthenticated users to the login route', async () => {
+    let sessionRequests = 0
     server.use(
-      http.get(`${API_BASE_URL}/api/v1/auth/session`, () =>
-        HttpResponse.json(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
+        sessionRequests += 1
+        return HttpResponse.json(
           {
             error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
             requestId: 'test-unauth',
           },
           { status: 401 },
-        ),
-      ),
+        )
+      }),
       http.get(`${API_BASE_URL}/api/v1/auth/me`, () =>
         HttpResponse.json(
           {
@@ -117,6 +119,7 @@ describe('Protected dashboard routing', () => {
       { timeout: 5000 },
     )
     await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
+    expect(sessionRequests).toBe(1)
   })
 
   it('renders the student dashboard when authenticated', async () => {

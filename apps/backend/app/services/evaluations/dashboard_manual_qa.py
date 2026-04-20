@@ -232,11 +232,6 @@ class DashboardManualQaPeriodSummary:
     pending_tasks_after_end: int
     has_incomplete_results_warning: bool
     response_sentiments: DashboardManualQaSentimentSummary
-    response_gemini_count: int
-    response_primary_fallback_count: int
-    keyphrase_gemini_count: int
-    keyphrase_primary_fallback_count: int
-    total_fallback_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -519,15 +514,6 @@ async def run_dashboard_manual_qa(
                 pending_tasks_after_end=int(pending_after_end_count or 0),
                 has_incomplete_results_warning=analysis_result.has_incomplete_results_warning,
                 response_sentiments=response_sentiments,
-                response_gemini_count=run_detail.fallback_counts.response_gemini_count,
-                response_primary_fallback_count=(
-                    run_detail.fallback_counts.response_primary_fallback_count
-                ),
-                keyphrase_gemini_count=run_detail.fallback_counts.keyphrase_gemini_count,
-                keyphrase_primary_fallback_count=(
-                    run_detail.fallback_counts.keyphrase_primary_fallback_count
-                ),
-                total_fallback_count=run_detail.fallback_counts.total_fallback_count,
             )
         )
         await session.commit()
@@ -1521,7 +1507,10 @@ def _submission_payload(
     for question in questions:
         if question['type'] == QuestionType.LIKERT.value:
             responses.append(
-                {'question_id': int(question['id']), 'likert_value': likert_values[likert_index]}
+                {
+                    'question_id': int(question['id']),
+                    'likert_value': likert_values[likert_index],
+                }
             )
             likert_index += 1
             continue
@@ -1693,6 +1682,24 @@ def _assert_record_metadata_complete(*, records: list[object], owner_label: str)
             )
 
 
+def _displayable_period_records(*, records: list[object]) -> list[object]:
+    displayable: list[object] = []
+    for record in records:
+        period = getattr(record, 'period', None)
+        if period is None:
+            continue
+        if not getattr(period, 'period_id', None):
+            continue
+        if not getattr(period, 'school_year_label', None):
+            continue
+        if not getattr(period, 'semester', None):
+            continue
+        if not getattr(period, 'assessment_period_label', None):
+            continue
+        displayable.append(record)
+    return displayable
+
+
 async def _verify_results_visibility(
     session: AsyncSession,
     *,
@@ -1708,13 +1715,14 @@ async def _verify_results_visibility(
     results_service = EvaluationAnalysisResultsService(session=session, settings=qa_settings)
 
     university_records = await results_service.get_university_records(user=admin)
+    displayable_university_records = _displayable_period_records(records=university_records.records)
     if (
         university_records.empty_state.is_empty
-        or len(university_records.records) != expected_record_count
+        or len(displayable_university_records) < expected_record_count
     ):
         raise RuntimeError('Dashboard QA university records are not fully available.')
     _assert_record_metadata_complete(
-        records=university_records.records,
+        records=displayable_university_records[:expected_record_count],
         owner_label='Dashboard QA university',
     )
 
@@ -1726,11 +1734,17 @@ async def _verify_results_visibility(
     )
     if university_dashboard is None or university_dashboard.empty_state.is_empty:
         raise RuntimeError('Dashboard QA university dashboard is empty.')
-    if university_dashboard.period.period_id != university_records.records[0].period.period_id:
+    if university_dashboard.period.period_id != displayable_university_records[0].period.period_id:
         raise RuntimeError(
             'Dashboard QA university current-period dashboard does not match the latest record.'
         )
-    if len(university_dashboard.available_departments) != expected_department_count:
+    available_department_ids = {
+        int(option.department_id) for option in university_dashboard.available_departments
+    }
+    expected_department_ids = {int(seed.department.id) for seed in departments}
+    if len(expected_department_ids) != expected_department_count:
+        raise RuntimeError('Dashboard QA department seed count does not match expectation.')
+    if not expected_department_ids.issubset(available_department_ids):
         raise RuntimeError('Dashboard QA university dashboard is missing department options.')
 
     department_head_self_verified = False
@@ -1741,16 +1755,19 @@ async def _verify_results_visibility(
 
     for department_seed in departments:
         department_records = await results_service.get_department_records(user=department_seed.head)
+        displayable_department_records = _displayable_period_records(
+            records=department_records.records
+        )
         if (
             department_records.empty_state.is_empty
-            or len(department_records.records) != expected_record_count
+            or len(displayable_department_records) < expected_record_count
         ):
             raise RuntimeError(
                 f'Dashboard QA department records are unavailable for '
                 f'{department_seed.department.name}.'
             )
         _assert_record_metadata_complete(
-            records=department_records.records,
+            records=displayable_department_records[:expected_record_count],
             owner_label=f'Dashboard QA department {department_seed.department.name}',
         )
         department_dashboard = await results_service.get_department_dashboard(
@@ -1762,7 +1779,10 @@ async def _verify_results_visibility(
             raise RuntimeError(
                 f'Dashboard QA department dashboard is empty for {department_seed.department.name}.'
             )
-        if department_dashboard.period.period_id != department_records.records[0].period.period_id:
+        if (
+            department_dashboard.period.period_id
+            != displayable_department_records[0].period.period_id
+        ):
             raise RuntimeError(
                 'Dashboard QA department current-period dashboard does not match the latest '
                 f'record for {department_seed.department.name}.'
@@ -1781,7 +1801,7 @@ async def _verify_results_visibility(
             )
         if (
             department_self_dashboard.period.period_id
-            != department_records.records[0].period.period_id
+            != displayable_department_records[0].period.period_id
         ):
             raise RuntimeError(
                 'Dashboard QA department-head self dashboard does not match the latest record '
@@ -1812,7 +1832,7 @@ async def _verify_results_visibility(
             )
         university_admin_department_verified = True
 
-        department_timeframe_id = department_records.records[0].period.timeframe_id
+        department_timeframe_id = displayable_department_records[0].period.timeframe_id
         if department_timeframe_id is None:
             raise RuntimeError(
                 'Dashboard QA department records are missing timeframe metadata for '
@@ -1931,15 +1951,18 @@ async def _verify_results_visibility(
 
         for faculty in department_seed.faculty:
             faculty_records = await results_service.get_faculty_records(user=faculty)
+            displayable_faculty_records = _displayable_period_records(
+                records=faculty_records.records
+            )
             if (
                 faculty_records.empty_state.is_empty
-                or len(faculty_records.records) != expected_record_count
+                or len(displayable_faculty_records) < expected_record_count
             ):
                 raise RuntimeError(
                     f'Dashboard QA faculty records are unavailable for {_display_name(faculty)}.'
                 )
             _assert_record_metadata_complete(
-                records=faculty_records.records,
+                records=displayable_faculty_records[:expected_record_count],
                 owner_label=f'Dashboard QA faculty {_display_name(faculty)}',
             )
             faculty_dashboard = await results_service.get_faculty_dashboard(
@@ -1950,14 +1973,17 @@ async def _verify_results_visibility(
                 raise RuntimeError(
                     f'Dashboard QA faculty dashboard is empty for {_display_name(faculty)}.'
                 )
-            if faculty_dashboard.period.period_id != faculty_records.records[0].period.period_id:
+            if (
+                faculty_dashboard.period.period_id
+                != displayable_faculty_records[0].period.period_id
+            ):
                 raise RuntimeError(
                     'Dashboard QA faculty current-period dashboard does not match the latest '
                     f'record for {_display_name(faculty)}.'
                 )
             faculty_self_verified = True
 
-            faculty_timeframe_id = faculty_records.records[0].period.timeframe_id
+            faculty_timeframe_id = displayable_faculty_records[0].period.timeframe_id
             if faculty_timeframe_id is None:
                 raise RuntimeError(
                     'Dashboard QA faculty records are missing timeframe metadata for '
@@ -2006,7 +2032,7 @@ async def _verify_results_visibility(
 
         evaluation_results_verified = True
 
-    university_latest_timeframe_id = university_records.records[0].period.timeframe_id
+    university_latest_timeframe_id = displayable_university_records[0].period.timeframe_id
     if university_latest_timeframe_id is None:
         raise RuntimeError('Dashboard QA university records are missing timeframe metadata.')
 

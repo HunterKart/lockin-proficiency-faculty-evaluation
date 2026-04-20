@@ -257,6 +257,11 @@ export type EvaluationHistoryListItem = {
 
 export type EvaluationHistoryListResult = {
   pagination: EvaluationPagination
+  filters: {
+    school_year_labels: string[]
+    semesters: string[]
+    assessment_periods: Array<'midterm' | 'final'>
+  }
   items: EvaluationHistoryListItem[]
 }
 
@@ -293,6 +298,7 @@ export async function listExecutionPending(params: {
   role: EvaluationExecutionRole
   page?: number
   page_size?: number
+  q?: string
 }): Promise<EvaluationPendingListResult> {
   try {
     const response = await apiClient.get<EvaluationPendingListResult>(
@@ -383,6 +389,10 @@ export async function listExecutionHistory(params: {
   role: EvaluationExecutionRole
   page?: number
   page_size?: number
+  q?: string
+  school_year_label?: string
+  semester?: string
+  assessment_period?: 'midterm' | 'final'
 }): Promise<EvaluationHistoryListResult> {
   try {
     const response = await apiClient.get<EvaluationHistoryListResult>(

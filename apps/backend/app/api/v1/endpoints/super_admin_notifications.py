@@ -22,13 +22,13 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 async def _is_super_admin(session: AsyncSession, user: User) -> bool:
     roles = await fetch_role_names(session, user.id)
-    return RoleName.SUPER_ADMIN in roles
+    return RoleName.PLATFORM_ADMIN in roles
 
 
 @router.get(
     '',
     response_model=NotificationListResponse,
-    summary='List notifications for the current Super Admin',
+    summary='List notifications for the current Platform Admin',
 )
 async def list_notifications(
     request: Request,

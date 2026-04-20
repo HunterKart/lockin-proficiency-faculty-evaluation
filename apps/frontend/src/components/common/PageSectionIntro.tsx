@@ -54,12 +54,7 @@ export function PageSectionIntro({
             {title}
           </h2>
           {description ? (
-            <p
-              className={cn(
-                'max-w-4xl text-base leading-7 text-muted-foreground sm:text-lg',
-                descriptionClassName,
-              )}
-            >
+            <p className={cn('text-sm leading-7 text-muted-foreground', descriptionClassName)}>
               {description}
             </p>
           ) : null}

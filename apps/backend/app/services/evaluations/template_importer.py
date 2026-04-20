@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import csv
 import io
 import json
@@ -219,23 +220,37 @@ class TemplateImporter:
         suggested_name: str | None = None,
         progress_cb: ProgressCallback | None = None,
     ) -> TemplateImportPreviewData:
-        _ = (intended_evaluator, likert_scale)  # Reserved for future metadata enrichment
+        raw = await self._read_upload_raw(file)
+        return await asyncio.to_thread(
+            self._build_preview_from_raw,
+            raw=raw,
+            filename=file.filename,
+            intended_evaluator=intended_evaluator,
+            likert_scale=likert_scale,
+            column_mapping=column_mapping or {},
+            suggested_name=suggested_name,
+            progress_cb=progress_cb,
+        )
+
+    def _build_preview_from_raw(
+        self,
+        *,
+        raw: bytes,
+        filename: str | None,
+        intended_evaluator: IntendedEvaluator,
+        likert_scale: LikertScale,
+        column_mapping: dict[str, str] | None = None,
+        suggested_name: str | None = None,
+        progress_cb: ProgressCallback | None = None,
+    ) -> TemplateImportPreviewData:
+        _ = (
+            intended_evaluator,
+            likert_scale,
+        )  # Reserved for future metadata enrichment
         tracker = _ProgressTracker(callback=progress_cb)
         tracker.update(2, step='validate', message='Validating the upload')
-        if hasattr(file, 'file') and isinstance(getattr(file, 'file', None), io.BytesIO):
-            raw = file.file.getvalue()
-        else:
-            raw = await file.read()
-        if not raw:
-            raise TemplateImportParseError('Uploaded file is empty.')
         tracker.update(6, step='read', message='Reading the file contents')
-        if len(raw) > self.max_bytes:
-            max_size_mb = self.settings.template_import_max_file_mb
-            raise TemplateImportSizeError(
-                f'File too large. Maximum allowed size is {max_size_mb} MB.'
-            )
-
-        ext = Path(file.filename or '').suffix.lower().lstrip('.')
+        ext = Path(filename or '').suffix.lower().lstrip('.')
         normalized_mapping = self._normalize_mapping(column_mapping or {})
         tracker.update(12, step='detect', message='Detecting the file structure')
         parse_stage = _ProgressStage(
@@ -283,11 +298,7 @@ class TemplateImporter:
                 structural=bool(structural_warnings),
             )
 
-        name = (
-            suggested_name
-            or metadata_hints.template_name
-            or (Path(file.filename or '').stem or None)
-        )
+        name = suggested_name or metadata_hints.template_name or (Path(filename or '').stem or None)
 
         tracker.update(95, step='finalize', message='Finalizing the preview')
         unique_warnings = list(dict.fromkeys(warnings))
@@ -304,13 +315,23 @@ class TemplateImporter:
         )
 
     async def extract_metadata(self, *, file: UploadFile) -> TemplateImportMetadata:
-        raw = await file.read()
-        if not raw:
-            raise TemplateImportParseError('Uploaded file is empty.')
-        ext = Path(file.filename or '').suffix.lower().lstrip('.')
+        raw = await self._read_upload_raw(file)
+        return await asyncio.to_thread(
+            self._extract_metadata_from_raw,
+            raw=raw,
+            filename=file.filename,
+        )
+
+    def _extract_metadata_from_raw(
+        self,
+        *,
+        raw: bytes,
+        filename: str | None,
+    ) -> TemplateImportMetadata:
+        ext = Path(filename or '').suffix.lower().lstrip('.')
         parsed = self._parse_by_type(raw, ext, {})
         hints, metadata_warnings = self._normalize_metadata(parsed.metadata)
-        name = hints.template_name or (Path(file.filename or '').stem or None)
+        name = hints.template_name or (Path(filename or '').stem or None)
         warnings = metadata_warnings + parsed.warnings
         return TemplateImportMetadata(
             suggested_name=name,
@@ -318,6 +339,20 @@ class TemplateImporter:
             detected_likert_scale=hints.likert_scale,
             warnings=warnings,
         )
+
+    async def _read_upload_raw(self, file: UploadFile) -> bytes:
+        if hasattr(file, 'file') and isinstance(getattr(file, 'file', None), io.BytesIO):
+            raw = file.file.getvalue()
+        else:
+            raw = await file.read()
+        if not raw:
+            raise TemplateImportParseError('Uploaded file is empty.')
+        if len(raw) > self.max_bytes:
+            max_size_mb = self.settings.template_import_max_file_mb
+            raise TemplateImportSizeError(
+                f'File too large. Maximum allowed size is {max_size_mb} MB.'
+            )
+        return raw
 
     def _normalize_mapping(self, mapping: dict[str, str]) -> dict[str, str]:
         return {key.lower(): value.lower() for key, value in mapping.items()}
@@ -408,7 +443,10 @@ class TemplateImporter:
         warnings.extend(row_warnings)
         structural_warnings.extend(row_structural_warnings)
         return _ParsedContent(
-            rows=rows, warnings=warnings, structural_warnings=structural_warnings, metadata=metadata
+            rows=rows,
+            warnings=warnings,
+            structural_warnings=structural_warnings,
+            metadata=metadata,
         )
 
     def _parse_xlsx(

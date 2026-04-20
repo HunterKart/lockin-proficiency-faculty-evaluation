@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
+import { shouldRenderTablePagination } from './table-pagination'
 
 export type TablePaginationState = {
   page: number
@@ -48,6 +49,10 @@ export function TablePagination({
   updatingLabel = 'Updating...',
   showFirstLastButtons = true,
 }: TablePaginationProps): JSX.Element {
+  if (!shouldRenderTablePagination(pagination)) {
+    return <></>
+  }
+
   const totalPages = Math.max(pagination.totalPages, 0)
   const hasResults = pagination.totalItems > 0
   const currentPage = hasResults

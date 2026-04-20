@@ -13,7 +13,9 @@ import pytest
 from app.main import app
 from app.models.academic import SchoolTerm, SchoolYear
 from app.models.evaluations import (
+    EvaluationPeriodTemplate,
     EvaluationSubmissionItem,
+    EvaluationTemplateVersion,
     IntendedEvaluator,
     LikertScale,
     QuestionType,
@@ -42,6 +44,10 @@ from app.models.evaluations_analysis import (
     EvaluationAnalysisSubjectQuantitativeAccumulator,
     EvaluationAnalysisTimeframe,
     EvaluationFacultyResult,
+)
+from app.models.historical_evaluations import (
+    HistoricalEvaluationArchive,
+    HistoricalEvaluationSourceKind,
 )
 from app.models.role import Role, RoleName
 from app.models.university import University
@@ -110,6 +116,75 @@ async def _create_live_timeframe(
     db_session.add(timeframe)
     await db_session.flush()
     return timeframe
+
+
+async def _create_historical_timeframe_run(
+    db_session: AsyncSession,
+    *,
+    university_id: int,
+    template_period_id: int,
+    created_by_user_id: int,
+    archive_fingerprint: str,
+    academic_year_label: str = 'AY 2025 - 2026',
+    semester_label: str = '1st Semester',
+    assessment_period: str = 'Midterm',
+) -> EvaluationAnalysisRun:
+    template_binding = (
+        await db_session.execute(
+            select(
+                EvaluationPeriodTemplate.template_id,
+                EvaluationPeriodTemplate.template_version_id,
+                EvaluationTemplateVersion.version_number,
+            )
+            .join(
+                EvaluationTemplateVersion,
+                EvaluationTemplateVersion.id == EvaluationPeriodTemplate.template_version_id,
+            )
+            .where(EvaluationPeriodTemplate.period_id == template_period_id)
+            .limit(1)
+        )
+    ).one_or_none()
+    assert template_binding is not None
+    template_id, template_version_id, template_version_number = template_binding
+
+    archive = HistoricalEvaluationArchive(
+        university_id=university_id,
+        source_kind=HistoricalEvaluationSourceKind.IMPORTED_FILE,
+        source_label=f'{archive_fingerprint}.csv',
+        academic_year_label=academic_year_label,
+        semester_label=semester_label,
+        archive_fingerprint=archive_fingerprint,
+        template_id=template_id,
+        template_version_id=template_version_id,
+        template_version_number=int(template_version_number),
+        template_name_snapshot=f'Historical {archive_fingerprint}',
+        created_by_user_id=created_by_user_id,
+        row_count=0,
+        warning_count=0,
+        error_count=0,
+    )
+    db_session.add(archive)
+    await db_session.flush()
+
+    timeframe = EvaluationAnalysisTimeframe(
+        university_id=university_id,
+        source_kind=AnalysisTimeframeSourceKind.HISTORICAL_ARCHIVE,
+        source_archive_id=archive.id,
+        academic_year_label=academic_year_label,
+        term_label=semester_label,
+        assessment_period=assessment_period,
+    )
+    db_session.add(timeframe)
+    await db_session.flush()
+
+    run = EvaluationAnalysisRun(
+        timeframe_id=timeframe.id,
+        status=AnalysisRunStatus.COMPLETED,
+        batch_size=1,
+    )
+    db_session.add(run)
+    await db_session.flush()
+    return run
 
 
 @dataclass(slots=True)
@@ -887,7 +962,10 @@ async def analysis_result_seed(
         student_user=student_user,
         run_status=AnalysisRunStatus.COMPLETED_PARTIAL,
     )
-    single_source_period_id, single_source_timeframe_id = await _seed_single_source_result_period(
+    (
+        single_source_period_id,
+        single_source_timeframe_id,
+    ) = await _seed_single_source_result_period(
         db_session,
         university=university,
         admin_user_id=admin_context.user.id,
@@ -1202,14 +1280,39 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     faculty_records = await api_client.get('/api/v1/evaluations/analysis/results/faculty/records')
     assert faculty_records.status_code == 200, faculty_records.text
     faculty_records_body = faculty_records.json()
-    assert list(faculty_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert faculty_records_body['empty_state'] == {'is_empty': False, 'reason': None}
-    assert [record['period']['period_id'] for record in faculty_records_body['records']] == [
-        analysis_result_seed.single_source_period_id,
-        analysis_result_seed.partial_period_id,
-        analysis_result_seed.completed_period_id,
+    assert list(faculty_records_body.keys()) == [
+        'scope',
+        'empty_state',
+        'filters',
+        'pagination',
+        'records',
     ]
+    assert faculty_records_body['empty_state'] == {'is_empty': False, 'reason': None}
+    assert faculty_records_body['pagination']['total_items'] == 2
+    assert faculty_records_body['filters']['school_year_labels']
+    assert faculty_records_body['records'][0]['period']['period_id'] == (
+        analysis_result_seed.single_source_period_id
+    )
+    assert faculty_records_body['records'][1]['period']['period_id'] is None
+    assert faculty_records_body['records'][1]['period']['school_year_label'] == 'AY 2025 - 2026'
+    assert faculty_records_body['records'][1]['period']['semester'] == '1st Semester'
+    assert faculty_records_body['records'][1]['period']['assessment_period'] == 'midterm'
     assert faculty_records_body['records'][0]['department_head_overall_score'] is None
+    assert faculty_records_body['records'][1]['period']['selection_kind'] == 'rollup'
+    assert faculty_records_body['records'][1]['period']['matched_run_count'] == 3
+
+    filtered_faculty_records = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/records',
+        params={'assessment_period': 'midterm'},
+    )
+    assert filtered_faculty_records.status_code == 200, filtered_faculty_records.text
+    filtered_faculty_body = filtered_faculty_records.json()
+    assert filtered_faculty_body['pagination']['total_items'] == 1
+    assert [
+        record['period']['assessment_period'] for record in filtered_faculty_body['records']
+    ] == [
+        'midterm',
+    ]
 
     faculty_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/dashboard',
@@ -1231,8 +1334,14 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert department_records.status_code == 200, department_records.text
     department_records_body = department_records.json()
-    assert list(department_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert len(department_records_body['records']) == 3
+    assert list(department_records_body.keys()) == [
+        'scope',
+        'empty_state',
+        'filters',
+        'pagination',
+        'records',
+    ]
+    assert len(department_records_body['records']) == 2
 
     department_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/department/dashboard',
@@ -1255,8 +1364,14 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     )
     assert university_records.status_code == 200, university_records.text
     university_records_body = university_records.json()
-    assert list(university_records_body.keys()) == ['scope', 'empty_state', 'records']
-    assert len(university_records_body['records']) == 4
+    assert list(university_records_body.keys()) == [
+        'scope',
+        'empty_state',
+        'filters',
+        'pagination',
+        'records',
+    ]
+    assert len(university_records_body['records']) == 2
 
     university_dashboard = await api_client.get(
         '/api/v1/evaluations/analysis/results/university/dashboard',
@@ -1755,10 +1870,28 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
     template_detail_body = template_detail.json()
     subject_id = template_detail_body['subject_options'][0]['subject_id']
     first_section = template_detail_body['collections']['sections'][0]
-    open_ended_response = first_section['open_ended_questions'][0]['responses'][0]
+    open_ended_question = first_section['open_ended_questions'][0]
     assert first_section['scale_max'] == 5.0
     assert first_section['criteria'][0]['weight_pct'] == 50.0
-    assert open_ended_response['text'].startswith('Student kept line 1')
+    assert open_ended_question['response_count'] == 1
+    assert open_ended_question['sentiment_counts'] == {
+        'positive': 1,
+        'neutral': 0,
+        'negative': 0,
+    }
+
+    open_ended_responses = await api_client.get(
+        '/api/v1/evaluations/analysis/results/faculty/open-ended-responses',
+        params={
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
+            'evaluator_source': 'student',
+            'template_question_id': open_ended_question['template_question_id'],
+        },
+    )
+    assert open_ended_responses.status_code == 200, open_ended_responses.text
+    open_ended_body = open_ended_responses.json()
+    assert open_ended_body['pagination']['total_items'] == 1
+    assert open_ended_body['items'][0]['text'].startswith('Student kept line 1')
 
     subject_detail = await api_client.get(
         '/api/v1/evaluations/analysis/results/faculty/template-detail',
@@ -1981,16 +2114,20 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
     )
     assert foreign_period.status_code == 200, foreign_period.text
     foreign_body = foreign_period.json()
-    assert foreign_body['period'] == {
-        'timeframe_id': None,
-        'period_id': None,
-        'run_id': None,
-        'period_label': None,
-        'school_year_label': None,
-        'semester': None,
-        'assessment_period': None,
-        'run_status': None,
-    }
+    assert foreign_body['period']['timeframe_id'] is None
+    assert foreign_body['period']['period_id'] is None
+    assert foreign_body['period']['run_id'] is None
+    assert foreign_body['period']['period_label'] is None
+    assert foreign_body['period']['school_year_label'] is None
+    assert foreign_body['period']['semester'] is None
+    assert foreign_body['period']['assessment_period'] is None
+    assert foreign_body['period']['run_status'] is None
+    assert foreign_body['period']['selection_kind'] == 'single_run'
+    assert foreign_body['period']['matched_run_count'] == 0
+    assert foreign_body['period']['detail_available'] is True
+    assert foreign_body['period']['rollup_notice_code'] is None
+    assert foreign_body['period']['rollup_notice_message'] is None
+    assert foreign_body['period']['source_kind'] is None
     assert foreign_body['empty_state'] == {
         'is_empty': True,
         'reason': 'no_completed_run',
@@ -2009,6 +2146,37 @@ async def test_latest_visible_run_selection_stays_tenant_scoped_and_hides_foreig
         'sentiment_distribution': [],
         'keyword_summary': [],
     }
+
+
+@pytest.mark.asyncio
+async def test_university_records_handles_historical_rollups_without_async_lazy_loads(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await _create_historical_timeframe_run(
+        db_session,
+        university_id=analysis_result_seed.university.id,
+        template_period_id=analysis_result_seed.completed_period_id,
+        created_by_user_id=analysis_result_seed.admin_context.user.id,
+        archive_fingerprint='historical-rollup-a',
+    )
+    await _create_historical_timeframe_run(
+        db_session,
+        university_id=analysis_result_seed.university.id,
+        template_period_id=analysis_result_seed.completed_period_id,
+        created_by_user_id=analysis_result_seed.admin_context.user.id,
+        archive_fingerprint='historical-rollup-b',
+    )
+    await db_session.commit()
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    response = await api_client.get('/api/v1/evaluations/analysis/results/university/records')
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert list(body.keys()) == ['scope', 'empty_state', 'filters', 'pagination', 'records']
+    assert body['pagination']['total_items'] == 2
 
 
 @pytest.mark.asyncio
@@ -2064,6 +2232,29 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
             }
         ]
 
+        readiness_success = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_success.status_code == 200, readiness_success.text
+        readiness_success_body = readiness_success.json()
+        assert readiness_success_body['scope']['mode'] == 'faculty'
+        assert (
+            readiness_success_body['scope']['faculty_id']
+            == analysis_result_seed.faculty_context.user.id
+        )
+        assert readiness_success_body['respondent_count'] > 0
+        assert readiness_success_body['empty_state'] == {
+            'is_empty': False,
+            'reason': None,
+        }
+        assert len(generator.calls) == 0
+
         success = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
             json={
@@ -2087,6 +2278,22 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         assert 'response_id' not in prompt_payload_json
         assert 'author_name' not in prompt_payload_json
 
+        readiness_unauthorized_faculty = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.other_faculty_context.user.id,
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_unauthorized_faculty.status_code == 404, (
+            readiness_unauthorized_faculty.text
+        )
+        assert readiness_unauthorized_faculty.json()['error']['code'] == (
+            'AI_SUGGESTIONS_FACULTY_UNAVAILABLE'
+        )
+
         unauthorized_faculty = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
             json={
@@ -2098,6 +2305,22 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         )
         assert unauthorized_faculty.status_code == 404, unauthorized_faculty.text
         assert unauthorized_faculty.json()['error']['code'] == 'AI_SUGGESTIONS_FACULTY_UNAVAILABLE'
+
+        readiness_no_completed_run = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_no_completed_run.status_code == 200, readiness_no_completed_run.text
+        assert readiness_no_completed_run.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
 
         no_completed_run = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
@@ -2115,6 +2338,22 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         }
         assert len(generator.calls) == 1
 
+        readiness_no_scope_results = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'self',
+                'period_id': analysis_result_seed.completed_period_id,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_no_scope_results.status_code == 200, readiness_no_scope_results.text
+        assert readiness_no_scope_results.json()['scope']['mode'] == 'self'
+        assert readiness_no_scope_results.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_scope_results',
+        }
+        assert len(generator.calls) == 1
+
         no_scope_results = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/department-head/generate',
             json={
@@ -2128,6 +2367,24 @@ async def test_department_head_ai_suggestions_endpoints_enforce_scope_and_empty_
         assert no_scope_results.json()['empty_state'] == {
             'is_empty': True,
             'reason': 'no_scope_results',
+        }
+        assert len(generator.calls) == 1
+
+        readiness_no_results_for_filter = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/department-head/readiness',
+            params={
+                'scope': 'faculty',
+                'faculty_id': analysis_result_seed.faculty_context.user.id,
+                'period_id': analysis_result_seed.single_source_period_id,
+                'evaluator_source': 'department_head',
+            },
+        )
+        assert readiness_no_results_for_filter.status_code == 200, (
+            readiness_no_results_for_filter.text
+        )
+        assert readiness_no_results_for_filter.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_results_for_filter',
         }
         assert len(generator.calls) == 1
 
@@ -2219,6 +2476,29 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         )
         assert subject_id is not None
 
+        readiness_success = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': int(subject_id),
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_success.status_code == 200, readiness_success.text
+        readiness_success_body = readiness_success.json()
+        assert readiness_success_body['scope']['mode'] == 'self'
+        assert (
+            readiness_success_body['scope']['faculty_id']
+            == analysis_result_seed.faculty_context.user.id
+        )
+        assert readiness_success_body['selected_subject']['subject_id'] == int(subject_id)
+        assert readiness_success_body['respondent_count'] > 0
+        assert readiness_success_body['empty_state'] == {
+            'is_empty': False,
+            'reason': None,
+        }
+        assert len(generator.calls) == 0
+
         success = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/faculty/generate',
             json={
@@ -2242,6 +2522,20 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         assert 'response_id' not in prompt_payload_json
         assert 'author_name' not in prompt_payload_json
 
+        readiness_no_completed_run = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_no_completed_run.status_code == 200, readiness_no_completed_run.text
+        assert readiness_no_completed_run.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
+
         no_completed_run = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/faculty/generate',
             json={
@@ -2253,6 +2547,22 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
         assert no_completed_run.json()['empty_state'] == {
             'is_empty': True,
             'reason': 'no_completed_run',
+        }
+        assert len(generator.calls) == 1
+
+        readiness_no_results_for_filter = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': analysis_result_seed.single_source_period_id,
+                'evaluator_source': 'department_head',
+            },
+        )
+        assert readiness_no_results_for_filter.status_code == 200, (
+            readiness_no_results_for_filter.text
+        )
+        assert readiness_no_results_for_filter.json()['empty_state'] == {
+            'is_empty': True,
+            'reason': 'no_results_for_filter',
         }
         assert len(generator.calls) == 1
 
@@ -2269,6 +2579,19 @@ async def test_faculty_ai_suggestions_support_self_scope_and_subject_filters(
             'reason': 'no_results_for_filter',
         }
         assert len(generator.calls) == 1
+
+        readiness_invalid_subject = await api_client.get(
+            '/api/v1/evaluations/ai-suggestions/faculty/readiness',
+            params={
+                'period_id': analysis_result_seed.completed_period_id,
+                'subject_id': 999999,
+                'evaluator_source': 'combined',
+            },
+        )
+        assert readiness_invalid_subject.status_code == 404, readiness_invalid_subject.text
+        assert readiness_invalid_subject.json()['error']['code'] == (
+            'AI_SUGGESTIONS_SUBJECT_UNAVAILABLE'
+        )
 
         invalid_subject = await api_client.post(
             '/api/v1/evaluations/ai-suggestions/faculty/generate',
@@ -2401,7 +2724,10 @@ async def test_faculty_ai_suggestions_saved_runs_support_archive_delete_and_expo
         assert list_response.status_code == 200, list_response.text
         list_body = list_response.json()
         assert list_body['pagination']['total_items'] == 2
-        assert {item['id'] for item in list_body['data']} == {first_run_id, regenerated_run_id}
+        assert {item['id'] for item in list_body['data']} == {
+            first_run_id,
+            regenerated_run_id,
+        }
 
         detail_response = await api_client.get(
             f'/api/v1/evaluations/ai-suggestions/faculty/runs/{first_run_id}'

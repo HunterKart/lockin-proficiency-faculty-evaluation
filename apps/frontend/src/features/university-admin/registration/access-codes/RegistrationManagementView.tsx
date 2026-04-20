@@ -4,25 +4,21 @@ import { useNavigate, useRouterState } from '@tanstack/react-router'
 
 import { UnsavedChangesDialog } from '@/components/common/UnsavedChangesDialog'
 import { useNavigationGuard } from '@/hooks/use-navigation-guard'
+import {
+  buildDashboardSearchForView,
+  searchToObject,
+  validateDashboardSearch,
+} from '@/routes/dashboard-search'
 
 import AccessCodesPage, { type AccessCodesPageMode } from './AccessCodesPage'
-
-function searchToObject(search: unknown): Record<string, unknown> {
-  if (!search) return {}
-  if (typeof search === 'string') {
-    const params = new URLSearchParams(search.startsWith('?') ? search : `?${search}`)
-    return Object.fromEntries(params.entries())
-  }
-  if (search instanceof URLSearchParams) {
-    return Object.fromEntries(search.entries())
-  }
-  return search as Record<string, unknown>
-}
 
 export default function RegistrationManagementView(): JSX.Element {
   const navigate = useNavigate()
   const location = useRouterState({ select: (state) => state.location })
-  const currentSearch = useMemo(() => searchToObject(location.search), [location.search])
+  const currentSearch = useMemo(
+    () => validateDashboardSearch(searchToObject(location.search)),
+    [location.search],
+  )
   const mode: AccessCodesPageMode =
     currentSearch.registrationMode === 'generate' ? 'generate' : 'list'
   const [isGenerateFlowDirty, setIsGenerateFlowDirty] = useState(false)
@@ -37,10 +33,11 @@ export default function RegistrationManagementView(): JSX.Element {
     (nextMode: AccessCodesPageMode) => {
       if (nextMode === mode) return
 
-      const nextSearch: Record<string, unknown> = {
-        ...currentSearch,
-        view: 'registration_management',
-      }
+      const nextSearch: Record<string, unknown> = buildDashboardSearchForView(
+        currentSearch,
+        'registration_management',
+        { preserveRegistrationMode: true },
+      )
       if (nextMode === 'generate') {
         nextSearch.registrationMode = 'generate'
       } else {

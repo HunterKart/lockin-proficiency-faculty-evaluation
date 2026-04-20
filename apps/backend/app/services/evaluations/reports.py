@@ -637,7 +637,8 @@ class EvaluationReportsService(FacultyDirectoryService):
                 HistoricalEvaluationRecord.faculty_user_id.is_not(None),
             )
             .order_by(
-                HistoricalEvaluationRecord.registered_on.asc(), HistoricalEvaluationRecord.id.asc()
+                HistoricalEvaluationRecord.registered_on.asc(),
+                HistoricalEvaluationRecord.id.asc(),
             )
         )
 
@@ -2077,7 +2078,10 @@ class EvaluationReportsService(FacultyDirectoryService):
                 faculty_meta.get('faculty_name')
                 or self._historical_faculty_name(record)
                 or f'Faculty {record.faculty_user_id}',
-                faculty_meta.get('department_name') or record.department_label or '—',
+                record.resolved_department_label
+                or record.department_label
+                or faculty_meta.get('department_name')
+                or '—',
                 subject_meta.get('code') or '—',
                 subject_meta.get('name') or record.subject_title or '—',
                 self._format_timestamp(record.registered_on),
@@ -2442,7 +2446,11 @@ class EvaluationReportsService(FacultyDirectoryService):
             return (identity_label, scope.faculty_name, scope.department_name)
         if self._enum_matches(payload.scope, ReportScope.DEPARTMENT):
             if payload.all_departments:
-                return ('Department', 'All Departments', 'University-wide department breakdown')
+                return (
+                    'Department',
+                    'All Departments',
+                    'University-wide department breakdown',
+                )
             department_scope_id = await self._resolve_department_scope_id(
                 user=user,
                 role_name=role_name,
@@ -2622,10 +2630,14 @@ class EvaluationReportsService(FacultyDirectoryService):
         return f'verdict-{tone}'
 
     def _open_ended_sentiment_counts(self, question) -> tuple[int, int, int]:
+        counts = getattr(question, 'sentiment_counts', None)
+        if counts is not None:
+            return int(counts.positive), int(counts.neutral), int(counts.negative)
+
         positive = 0
         neutral = 0
         negative = 0
-        for response in question.responses:
+        for response in getattr(question, 'responses', []):
             sentiment = str(response.sentiment_label or '').strip().lower()
             if sentiment == 'positive':
                 positive += 1

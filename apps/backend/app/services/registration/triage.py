@@ -34,7 +34,9 @@ from app.services.queue import (
     enqueue_registration_approval_email,
     enqueue_registration_rejection_email,
 )
-from app.services.registration.notifications import create_notifications_for_super_admins
+from app.services.registration.notifications import (
+    create_notifications_for_super_admins,
+)
 from app.services.registration.reasons import get_reason
 
 logger = logging.getLogger(__name__)

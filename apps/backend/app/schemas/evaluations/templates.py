@@ -5,7 +5,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.models.evaluations import IntendedEvaluator, LikertScale, QuestionType, TemplateStatus
+from app.models.evaluations import (
+    IntendedEvaluator,
+    LikertScale,
+    QuestionType,
+    TemplateStatus,
+)
 
 
 class TemplateImportPreviewData(BaseModel):

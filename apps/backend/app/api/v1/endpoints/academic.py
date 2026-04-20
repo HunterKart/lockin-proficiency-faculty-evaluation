@@ -12,7 +12,13 @@ from sqlalchemy.orm import selectinload
 from app.api.responses import error_response
 from app.core import timezone
 from app.db.session import get_session
-from app.models.academic import Modality, SchoolTerm, SchoolYear, SubjectOffering, TermSemester
+from app.models.academic import (
+    Modality,
+    SchoolTerm,
+    SchoolYear,
+    SubjectOffering,
+    TermSemester,
+)
 from app.models.evaluations import EvaluationPeriod
 from app.models.role import RoleName
 from app.models.user import User
@@ -30,8 +36,10 @@ from app.schemas.academic import (
     SchoolYearTermsUpdateRequest,
     SchoolYearUpdateRequest,
 )
+from app.services.academic_school_years import ensure_current_school_year_exists
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
+from app.services.enrollment_listing import EnrollmentListingSyncService
 
 router = APIRouter(prefix='/academic', tags=['Academic References'])
 
@@ -73,7 +81,8 @@ def _serialize_school_year(
     is_active = _is_school_year_active(year=year, current_year=current_year)
     can_retire = is_active and year.id not in (linked_school_year_ids or set())
     terms = sorted(
-        year.terms, key=lambda term: TERM_SEMESTER_ORDER[_resolve_term_semester(term.semester)]
+        year.terms,
+        key=lambda term: TERM_SEMESTER_ORDER[_resolve_term_semester(term.semester)],
     )
     return SchoolYearRead(
         id=year.id,
@@ -245,6 +254,12 @@ async def list_school_terms(
         return AcademicTermsResponse(data=[])
 
     current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     stmt = (
         select(SchoolYear)
         .options(selectinload(SchoolYear.terms))
@@ -326,6 +341,12 @@ async def list_school_year_manager(
         )
 
     current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     base_stmt = select(SchoolYear.id).where(SchoolYear.university_id == user.university_id)
 
     if status_filter == 'active':
@@ -442,6 +463,12 @@ async def create_school_year(
 
     request_id = getattr(request.state, 'request_id', None)
     current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     year_end = payload.year_start + 1
 
     existing = await session.scalar(
@@ -521,6 +548,13 @@ async def validate_school_year_create(
             request_id=getattr(request.state, 'request_id', None),
         )
 
+    current_year = _current_school_year_reference_year()
+    if await ensure_current_school_year_exists(
+        session=session,
+        university_id=user.university_id,
+        current_year=current_year,
+    ):
+        await session.commit()
     year_end = year_start + 1
     existing = await session.scalar(
         select(SchoolYear.id).where(
@@ -727,6 +761,10 @@ async def update_school_year(
 
     school_year.is_active = payload.is_active
     school_year.version += 1
+    await EnrollmentListingSyncService(session).refresh_for_school_year_ids(
+        university_id=int(user.university_id),
+        school_year_ids=[int(school_year.id)],
+    )
     await session.commit()
 
     updated = await _load_school_year(

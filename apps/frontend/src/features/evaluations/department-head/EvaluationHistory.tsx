@@ -21,7 +21,9 @@ import {
 } from '@/components/ui/select'
 import { FiltersToolbar } from '@/components/common/FiltersToolbar'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
+import { shouldRenderTablePagination } from '@/components/common/table-pagination'
 import { useEvaluationHistoryList } from '@/hooks/useEvaluationExecution'
 
 import DHViewEvaluationModal from './DHViewEvaluationModal'
@@ -77,8 +79,17 @@ export default function EvaluationHistory() {
 
   const historyQuery = useEvaluationHistoryList({
     role: 'department_head',
-    page: 1,
-    page_size: 100,
+    page,
+    page_size: pageSize,
+    q: searchQuery.trim() || undefined,
+    school_year_label: yearFilter === ALL_FILTER ? undefined : yearFilter,
+    semester: semesterFilter === ALL_FILTER ? undefined : semesterFilter,
+    assessment_period:
+      termFilter === ALL_FILTER
+        ? undefined
+        : termFilter.toLowerCase() === 'midterm'
+          ? 'midterm'
+          : 'final',
   })
   const historyRows = useMemo(
     () => historyQuery.data?.items.map(rowFromItem) ?? [],
@@ -86,58 +97,32 @@ export default function EvaluationHistory() {
   )
 
   const yearOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.academicYear))],
-    [historyRows],
+    () => [ALL_FILTER, ...(historyQuery.data?.filters?.school_year_labels ?? [])],
+    [historyQuery.data?.filters?.school_year_labels],
   )
   const semesterOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.semester))],
-    [historyRows],
+    () => [ALL_FILTER, ...(historyQuery.data?.filters?.semesters ?? [])],
+    [historyQuery.data?.filters?.semesters],
   )
   const termOptions = useMemo(
-    () => [ALL_FILTER, ...new Set(historyRows.map((item) => item.term))],
-    [historyRows],
+    () => [
+      ALL_FILTER,
+      ...((historyQuery.data?.filters?.assessment_periods ?? []).map((value) =>
+        value === 'midterm' ? 'Midterm' : 'Final',
+      ) as Array<'Midterm' | 'Final'>),
+    ],
+    [historyQuery.data?.filters?.assessment_periods],
   )
-
-  const filteredEvaluations = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase()
-
-    return historyRows.filter((item) => {
-      const matchesSearch =
-        item.facultyName.toLowerCase().includes(query) ||
-        item.department.toLowerCase().includes(query) ||
-        item.academicYear.toLowerCase().includes(query)
-      const matchesYear = yearFilter === ALL_FILTER || item.academicYear === yearFilter
-      const matchesSemester = semesterFilter === ALL_FILTER || item.semester === semesterFilter
-      const matchesTerm = termFilter === ALL_FILTER || item.term === termFilter
-
-      return matchesSearch && matchesYear && matchesSemester && matchesTerm
-    })
-  }, [historyRows, searchQuery, yearFilter, semesterFilter, termFilter])
-
-  const totalPages =
-    filteredEvaluations.length > 0 ? Math.ceil(filteredEvaluations.length / pageSize) : 0
 
   useEffect(() => {
     setPage(1)
   }, [pageSize, searchQuery, semesterFilter, termFilter, yearFilter])
 
-  useEffect(() => {
-    const maxPage = Math.max(totalPages, 1)
-    if (page > maxPage) {
-      setPage(maxPage)
-    }
-  }, [page, totalPages])
-
-  const paginatedEvaluations = useMemo(() => {
-    const startIndex = (Math.max(page, 1) - 1) * pageSize
-    return filteredEvaluations.slice(startIndex, startIndex + pageSize)
-  }, [filteredEvaluations, page, pageSize])
-
   const pagination: TablePaginationState = {
-    page,
-    pageSize,
-    totalItems: filteredEvaluations.length,
-    totalPages,
+    page: historyQuery.data?.pagination?.page ?? page,
+    pageSize: historyQuery.data?.pagination?.page_size ?? pageSize,
+    totalItems: historyQuery.data?.pagination?.total_items ?? 0,
+    totalPages: historyQuery.data?.pagination?.total_pages ?? 0,
   }
 
   return (
@@ -221,7 +206,7 @@ export default function EvaluationHistory() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {paginatedEvaluations.map((item) => (
+              {historyRows.map((item) => (
                 <TableRow key={item.submissionId}>
                   <TableCell className="font-medium text-foreground">{item.facultyName}</TableCell>
                   <TableCell className="text-muted-foreground">{item.department}</TableCell>
@@ -244,22 +229,32 @@ export default function EvaluationHistory() {
                 </TableRow>
               ))}
 
-              {paginatedEvaluations.length === 0 ? (
-                <TableRow>
-                  <TableCell colSpan={7} className="h-28 text-center text-muted-foreground">
-                    No completed department-head evaluations matched the current filters.
-                  </TableCell>
-                </TableRow>
-              ) : null}
+              {historyRows.length === 0 ? (
+                <PageTableMessageRow
+                  colSpan={7}
+                  pageSize={pageSize}
+                  className="text-center text-muted-foreground"
+                >
+                  No completed department-head evaluations matched the current filters.
+                </PageTableMessageRow>
+              ) : (
+                PageTableFillerRows({
+                  colSpan: 7,
+                  rowCount: historyRows.length,
+                  pageSize,
+                })
+              )}
             </TableBody>
           </Table>
-          <div className="border-t border-border px-4 py-3">
-            <TablePagination
-              pagination={pagination}
-              onPageChange={setPage}
-              onPageSizeChange={setPageSize}
-            />
-          </div>
+          {shouldRenderTablePagination(pagination) ? (
+            <div className="border-t border-border px-4 py-3">
+              <TablePagination
+                pagination={pagination}
+                onPageChange={setPage}
+                onPageSizeChange={setPageSize}
+              />
+            </div>
+          ) : null}
         </div>
       </div>
 

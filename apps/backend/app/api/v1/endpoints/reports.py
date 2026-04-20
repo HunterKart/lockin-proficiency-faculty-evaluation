@@ -27,7 +27,10 @@ from app.schemas.evaluations.reports import (
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
-from app.services.evaluations.reports import EvaluationReportsService, ReportsAccessError
+from app.services.evaluations.reports import (
+    EvaluationReportsService,
+    ReportsAccessError,
+)
 
 router = APIRouter(prefix='/reports', tags=['Reports'])
 

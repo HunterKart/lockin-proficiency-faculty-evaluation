@@ -55,7 +55,12 @@ def test_main_initializes_and_pulls_staged_lfs_assets(
         ('--version',),
         ('lfs', 'version'),
         ('lfs', 'install'),
-        ('lfs', 'pull', f'--include={bootstrap_git_lfs.LFS_INCLUDE_PATH}', '--exclude='),
+        (
+            'lfs',
+            'pull',
+            f'--include={bootstrap_git_lfs.LFS_INCLUDE_PATH}',
+            '--exclude=',
+        ),
     ]
     assert 'Checking Git LFS Availability' in captured.out
     assert 'Found git-lfs/3.7.1' in captured.out
@@ -180,7 +185,12 @@ def test_main_continues_when_git_lfs_install_hits_existing_hook(
         ('lfs', 'version'),
         ('lfs', 'install'),
         ('lfs', 'install', '--skip-repo'),
-        ('lfs', 'pull', f'--include={bootstrap_git_lfs.LFS_INCLUDE_PATH}', '--exclude='),
+        (
+            'lfs',
+            'pull',
+            f'--include={bootstrap_git_lfs.LFS_INCLUDE_PATH}',
+            '--exclude=',
+        ),
     ]
     assert 'Initializing Git LFS' in captured.out
     assert 'without modifying repository hooks' in captured.out

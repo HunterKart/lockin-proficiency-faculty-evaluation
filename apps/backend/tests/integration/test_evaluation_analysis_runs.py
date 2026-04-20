@@ -663,7 +663,6 @@ async def test_preflight_failure_records_missing_keyphrase_assets_before_batch_c
             'code': 'analysis_keyphrase_assets_unavailable',
             'message': 'The configured keyphrase runtime assets are not available locally.',
             'meta': {
-                'keybert_model_name': 'sentence-transformers/paraphrase-xlm-r-multilingual-v1',
                 'spacy_model_name': 'en_core_web_sm',
             },
         }
@@ -851,7 +850,10 @@ async def test_failed_run_rerun_reuses_run_id_and_rematerializes_results_cleanly
             await db_session.execute(
                 select(EvaluationSubjectResult)
                 .where(EvaluationSubjectResult.run_id == run.id)
-                .order_by(EvaluationSubjectResult.faculty_id, EvaluationSubjectResult.subject_id)
+                .order_by(
+                    EvaluationSubjectResult.faculty_id,
+                    EvaluationSubjectResult.subject_id,
+                )
             )
         )
         .scalars()

@@ -204,7 +204,9 @@ class PinChangePolicyService:
         pipe.zadd(accepted_key, {str(now.timestamp()): now.timestamp()})
         pipe.expire(accepted_key, ACCEPTED_WINDOW_SECONDS)
         pipe.setex(
-            self._cooldown_key(identifier), self._cooldown_seconds, str(cooldown_until.timestamp())
+            self._cooldown_key(identifier),
+            self._cooldown_seconds,
+            str(cooldown_until.timestamp()),
         )
         await pipe.execute()
 
@@ -241,7 +243,9 @@ class PinChangePolicyService:
     async def _start_or_extend_cooldown(self, identifier: str, now: datetime) -> None:
         cooldown_until = now + timedelta(seconds=self._cooldown_seconds)
         await self._redis.setex(
-            self._cooldown_key(identifier), self._cooldown_seconds, str(cooldown_until.timestamp())
+            self._cooldown_key(identifier),
+            self._cooldown_seconds,
+            str(cooldown_until.timestamp()),
         )
 
     async def _evaluate_ip_backstop(

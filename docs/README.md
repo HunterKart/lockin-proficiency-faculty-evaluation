@@ -5,20 +5,23 @@ This repository has a few “core” docs that define how the project is built a
 ## Start here
 
 - **New developer setup:** `DEVELOPER-SETUP.md`
+- The old-flow happy path in that setup guide is `make bootstrap` then `make dc-start`.
 - **Non-negotiable project rules (principles, stack, workflow):** `.specify/memory/constitution.md`
-- **AI agent + repo workflow guide:** `AGENTS.md`
+- **AI agent + repo workflow guide:** `AGENTS.md` (includes the repo-wide `Caveman` communication/compression policy)
 - **Scoped app guides:** `apps/backend/AGENTS.md`, `apps/frontend/AGENTS.md`
 - **Day-to-day standards (coding, testing, UX, errors):** `helpful-standards/`
 - **Project overview + quick commands:** `README.md`
 - **Infrastructure / deployment notes:** `infra/README.md`
 - **VPS hardening / maintenance runbook:** `docs/runbooks/hostinger-vps-baseline.md`
+- **Repository scale baseline / observability runbook:** `docs/runbooks/repository-scale-baseline-and-observability.md`
 - **Repo worktree / workspace / secret hygiene runbook:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
+- **Planned active roadmap / recovery checkpoints:** `docs/planned/`
 
 Secret-scan note:
 
 - `make secret-scan` treats explicit placeholders such as `<your-gemini-developer-api-key>` as safe examples, including shell-doc snippets that use a trailing line-continuation `\`.
 
-For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, search/filter, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
+For detailed contributor workflow rules, use `AGENTS.md` and the scoped app guides as the authoritative references. Repo-facing agent output defaults to `caveman:caveman` in `full` mode when the active environment exposes the `Caveman` plugin, and authoritative natural-language governance docs may use `caveman:compress` when that keeps headings, code, links, commands, paths, and policy meaning intact. For UI/UX guardrails, use `helpful-standards/ui-ux-principles.md`. Table/matrix pagination, stable page-table state shells, search/filter, zero-row footer hiding, action-pattern, and shared-footer rules live there and in `apps/frontend/AGENTS.md`. Speckit command flow and artifact scaffolding live under `.specify/templates/` and `.specify/scripts/`.
 
 ## Authority & intent (to prevent drift)
 
@@ -30,7 +33,7 @@ If two documents conflict, the earlier item in this list wins:
 4. `helpful-standards/*` — practical standards for writing and testing code.
 5. `README.md` + `DEVELOPER-SETUP.md` — onboarding and “how to run it”.
 6. `docs/*` — reference notes and runbooks (helpful, but not authoritative).
-7. `specs/*` — feature specs/design notes. These may include planned work; treat them as “direction” unless you confirm the code already matches.
+7. Archived planning artifacts outside the living docs set — treat any leftovers as historical context only.
 
 When describing something that is _not_ current behavior yet, label it clearly as **Planned** or **Direction**.
 
@@ -48,15 +51,15 @@ Guide ownership rule:
 - **Reports Center module spec:** `docs/evaluations/reports-center-module-spec.md`
 - **Faculty Directory module spec:** `docs/evaluations/faculty-directory-module-spec.md`
 - **AI Suggestions module spec:** `docs/evaluations/ai-suggestions-module-spec.md`
-- **Historical evaluations implementation handoffs:** `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-data-model-handoff.md`, `docs/planning/handoffs/2026-04-05-university-setup-historical-evaluations-implementation-handoff.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
-- **Staged sentiment model + planned runtime note:** `docs/planning/plans/sentiment-model-staging-and-runtime-notes.md`
-- **Analysis-pipeline implementation prompt package:** `docs/planning/plans/analysis-pipeline/analysis-pipeline-implementation-prompt.md`
 - **Database schema notes:** `docs/database-schema.md`
+- **Repository scale hardening + URL hygiene archive (Completed):** `docs/planned/repository-scale-hardening-and-url-hygiene-plan.md`
 - **Evaluator execution seed + checklist:** `docs/manual-qa/evaluator-execution-seed-and-checklist.md`
 - **Analysis-pipeline seed + checklist:** `docs/manual-qa/analysis-pipeline/analysis-pipeline-seed-and-checklist.md`
 - **Dashboard end-to-end seed + checklist:** `docs/manual-qa/dashboard-end-to-end-seed-and-checklist.md`
+- **University Setup scale closeout seed + checklist:** `docs/manual-qa/university-setup-scale-closeout-seed-and-checklist.md`
 - **Analysis-pipeline manual QA checklists:** `docs/manual-qa/analysis-pipeline/`
 - **Repo worktree + workspace + secret hygiene:** `docs/runbooks/repo-worktree-and-secret-hygiene.md`
+- **Repository scale baseline + observability runbook:** `docs/runbooks/repository-scale-baseline-and-observability.md`
 - **Auth throttling runbooks:** `docs/runbooks/`

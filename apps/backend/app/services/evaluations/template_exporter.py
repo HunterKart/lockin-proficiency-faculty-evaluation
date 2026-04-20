@@ -174,7 +174,13 @@ class TemplateExporter:
             questions_sheet,
             headers=QUESTION_HEADERS,
             long_text_columns={'question_text', 'placeholder'},
-            center_columns={'weight_pct', 'type', 'is_required', 'order_index', 'criterion_code'},
+            center_columns={
+                'weight_pct',
+                'type',
+                'is_required',
+                'order_index',
+                'criterion_code',
+            },
             column_width_bounds={
                 'question_text': (32, 64),
                 'placeholder': (26, 54),
@@ -353,7 +359,12 @@ class TemplateExporter:
             rfonts = getattr(getattr(style_font._element, 'rPr', None), 'rFonts', None)
             if rfonts is None:
                 return
-            for attr in ('w:asciiTheme', 'w:hAnsiTheme', 'w:eastAsiaTheme', 'w:cstheme'):
+            for attr in (
+                'w:asciiTheme',
+                'w:hAnsiTheme',
+                'w:eastAsiaTheme',
+                'w:cstheme',
+            ):
                 qname = qn(attr)
                 if qname in rfonts.attrib:
                     del rfonts.attrib[qname]

@@ -19,8 +19,12 @@ from app.schemas.evaluations.ai_suggestions import (
     DepartmentHeadAISuggestionsGenerateRequest,
     DepartmentHeadAISuggestionsGenerateResponse,
     DepartmentHeadAISuggestionsListScope,
+    DepartmentHeadAISuggestionsReadinessRequest,
+    DepartmentHeadAISuggestionsReadinessResponse,
     FacultyAISuggestionsGenerateRequest,
     FacultyAISuggestionsGenerateResponse,
+    FacultyAISuggestionsReadinessRequest,
+    FacultyAISuggestionsReadinessResponse,
 )
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
@@ -166,6 +170,28 @@ async def list_department_head_faculty_options(
         return await service.list_faculty_options(user=user)
     except DepartmentHeadAISuggestionsAccessError as exc:
         return _access_error_response(request, exc=exc)
+
+
+@router.get(
+    '/department-head/readiness',
+    response_model=DepartmentHeadAISuggestionsReadinessResponse,
+)
+async def get_department_head_ai_suggestions_readiness(
+    request: Request,
+    payload: Annotated[DepartmentHeadAISuggestionsReadinessRequest, Depends()],
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: DepartmentHeadAISuggestionsService = Depends(get_ai_suggestions_service),  # noqa: B008
+) -> DepartmentHeadAISuggestionsReadinessResponse | Response:
+    access_denied = await _ensure_department_head(request=request, session=session, user=user)
+    if access_denied is not None:
+        return access_denied
+    try:
+        return await service.get_department_head_readiness(user=user, payload=payload)
+    except DepartmentHeadAISuggestionsAccessError as exc:
+        return _access_error_response(request, exc=exc)
+    except AISuggestionsRequestError as exc:
+        return _request_error_response(request, exc=exc)
 
 
 @router.get('/department-head/runs', response_model=AISuggestionSavedRunListResponse)
@@ -320,6 +346,25 @@ async def generate_department_head_ai_suggestions(
             code='AI_SUGGESTIONS_GENERATION_FAILED',
             message='AI Suggestions could not be generated right now. Please try again later.',
         )
+
+
+@router.get('/faculty/readiness', response_model=FacultyAISuggestionsReadinessResponse)
+async def get_faculty_ai_suggestions_readiness(
+    request: Request,
+    payload: Annotated[FacultyAISuggestionsReadinessRequest, Depends()],
+    user: SessionUser,
+    session: AsyncSession = Depends(get_session),  # noqa: B008
+    service: FacultyAISuggestionsService = Depends(get_faculty_ai_suggestions_service),  # noqa: B008
+) -> FacultyAISuggestionsReadinessResponse | Response:
+    access_denied = await _ensure_faculty(request=request, session=session, user=user)
+    if access_denied is not None:
+        return access_denied
+    try:
+        return await service.get_faculty_readiness(user=user, payload=payload)
+    except FacultyAISuggestionsAccessError as exc:
+        return _access_error_response(request, exc=exc)
+    except AISuggestionsRequestError as exc:
+        return _request_error_response(request, exc=exc)
 
 
 @router.get('/faculty/runs', response_model=AISuggestionSavedRunListResponse)

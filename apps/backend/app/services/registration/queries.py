@@ -106,7 +106,23 @@ async def list_registration_requests(
 ) -> PagedRegistrationRequestList:
     conditions: list[Any] = []
 
-    if status_filter in {
+    if status_filter == 'in_review':
+        expiry_minutes = max(1, int(settings.registration_claim_expiry_minutes))
+        active_threshold = ensure_timezone(now()) - timedelta(minutes=expiry_minutes)
+        conditions.extend(
+            [
+                UniversityRegistrationRequest.status.in_(
+                    (
+                        RegistrationRequestStatus.PENDING_REVIEW.value,
+                        RegistrationRequestStatus.PENDING_CONTRACT.value,
+                    )
+                ),
+                UniversityRegistrationRequest.claim_status == RegistrationClaimStatus.ACTIVE.value,
+                UniversityRegistrationRequest.claim_last_active_at.is_not(None),
+                UniversityRegistrationRequest.claim_last_active_at >= active_threshold,
+            ]
+        )
+    elif status_filter in {
         RegistrationRequestStatus.PENDING_REVIEW.value,
         RegistrationRequestStatus.PENDING_CONTRACT.value,
         RegistrationRequestStatus.APPROVED.value,
@@ -191,7 +207,10 @@ async def list_registration_requests(
                 registrant=RegistrationListRegistrant(
                     full_name=' '.join(
                         part
-                        for part in [record.registrant_first_name, record.registrant_last_name]
+                        for part in [
+                            record.registrant_first_name,
+                            record.registrant_last_name,
+                        ]
                         if part
                     ).strip(),
                     job_title=record.registrant_job_title,

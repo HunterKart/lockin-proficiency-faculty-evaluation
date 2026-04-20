@@ -9,7 +9,13 @@ import app.services.evaluations.analysis_ingestion as analysis_ingestion_service
 import app.services.evaluations.analysis_sentiment as analysis_sentiment_service
 import pytest
 from app.core.config import settings
-from app.models.academic import SchoolTerm, SchoolYear, Subject, SubjectOffering, SubjectType
+from app.models.academic import (
+    SchoolTerm,
+    SchoolYear,
+    Subject,
+    SubjectOffering,
+    SubjectType,
+)
 from app.models.department import Department
 from app.models.evaluations import (
     EvaluationPeriod,
@@ -47,7 +53,9 @@ from app.models.evaluations_analysis import (
     EvaluationUniversityResult,
 )
 from app.models.major_department import MajorDepartment
-from app.services.evaluations.analysis_aggregation import EvaluationAnalysisAggregationService
+from app.services.evaluations.analysis_aggregation import (
+    EvaluationAnalysisAggregationService,
+)
 from app.services.evaluations.analysis_results import (
     EvaluationAnalysisResultMaterializationService,
 )
@@ -526,7 +534,7 @@ async def test_aggregation_materializes_exact_composite_results_and_subject_excl
                         'neutral': 0.4,
                         'negative': 0.1,
                     },
-                    analysis_source='primary_fallback',
+                    analysis_source='primary',
                     low_confidence=True,
                 )
             ),
@@ -592,7 +600,11 @@ async def test_aggregation_materializes_exact_composite_results_and_subject_excl
     assert faculty_qualitative.dominant_sentiment is AnalysisSentimentLabel.POSITIVE
     assert faculty_qualitative.low_confidence_response_count == 1
     assert faculty_qualitative.top_keywords == [
-        {'normalized_keyphrase': 'clarity', 'frequency': 2, 'sentiment_label': 'positive'},
+        {
+            'normalized_keyphrase': 'clarity',
+            'frequency': 2,
+            'sentiment_label': 'positive',
+        },
         {
             'normalized_keyphrase': 'steady guidance',
             'frequency': 2,
@@ -1073,7 +1085,11 @@ async def test_aggregation_materializes_qualitative_only_when_quantitative_rows_
         skip_reason=None,
         truncated=False,
         primary_sentiment_label=AnalysisSentimentLabel.POSITIVE,
-        primary_sentiment_distribution={'positive': 0.7, 'neutral': 0.2, 'negative': 0.1},
+        primary_sentiment_distribution={
+            'positive': 0.7,
+            'neutral': 0.2,
+            'negative': 0.1,
+        },
         primary_confidence_score=Decimal('0.7000'),
         sentiment_label=AnalysisSentimentLabel.POSITIVE,
         sentiment_distribution={'positive': 0.7, 'neutral': 0.2, 'negative': 0.1},

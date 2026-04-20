@@ -31,7 +31,7 @@ describe('Sidebar structure and collapsed behavior', () => {
         HttpResponse.json(
           {
             userId: 1,
-            role: 'super_admin',
+            role: 'platform_admin',
             tenantId: 1,
             redirectPath: '/super-admin/dashboard',
           },

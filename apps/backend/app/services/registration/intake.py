@@ -41,7 +41,9 @@ from app.services.queue import (
     EmailEnqueueError,
     enqueue_registration_confirmation_email,
 )
-from app.services.registration.notifications import create_notifications_for_super_admins
+from app.services.registration.notifications import (
+    create_notifications_for_super_admins,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -318,13 +320,15 @@ def _normalize_official_website(value: str | None) -> str | None:
     parsed = urlparse(candidate)
     if not parsed.netloc:
         raise RegistrationIntakeError(
-            'WEBSITE_INVALID', 'Enter a valid university website (example: https://university.edu).'
+            'WEBSITE_INVALID',
+            'Enter a valid university website (example: https://university.edu).',
         )
     try:
         host = parsed.netloc.lower().encode('idna').decode('ascii')
     except UnicodeError as exc:  # pragma: no cover - unexpected IDNA failure
         raise RegistrationIntakeError(
-            'WEBSITE_INVALID', 'Enter a valid university website (example: https://university.edu).'
+            'WEBSITE_INVALID',
+            'Enter a valid university website (example: https://university.edu).',
         ) from exc
     if '.' not in host:
         raise RegistrationIntakeError(

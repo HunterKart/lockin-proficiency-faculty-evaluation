@@ -53,7 +53,9 @@ from app.models.evaluations_analysis import (
     EvaluationUniversityResult,
 )
 from app.models.user import User
-from app.services.evaluations.analysis_preflight import EvaluationAnalysisPreflightService
+from app.services.evaluations.analysis_preflight import (
+    EvaluationAnalysisPreflightService,
+)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 ALEMBIC_INI_PATH = BACKEND_ROOT / 'alembic.ini'
@@ -65,7 +67,6 @@ _LIKERT_SCALE_MAX = {
     LikertScale.SEVEN_POINT: Decimal('7'),
 }
 _PERCENT_BASE = Decimal('100')
-_LOW_CONFIDENCE_SOURCE_VALUES = {'primary_fallback'}
 
 
 @dataclass(frozen=True, slots=True)
@@ -419,70 +420,31 @@ async def _verify_run_against_expectation(
         )
         if is_below_threshold:
             below_threshold_count += 1
-            if qa_settings.analysis_pipeline_gemini_enabled:
-                if row.analysis_source not in {
-                    AnalysisSource.GEMINI,
-                    AnalysisSource.PRIMARY_FALLBACK,
-                }:
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {row.id} expected analysis_source=gemini '
-                        'or primary_fallback after IP-6a, '
-                        f'found {row.analysis_source.value}.'
-                    )
-                if row.analysis_source is AnalysisSource.PRIMARY_FALLBACK:
-                    if not row.low_confidence:
-                        raise RuntimeError(
-                            f'Run {run_id} qualitative row {row.id} expected '
-                            'low_confidence=true for primary_fallback.'
-                        )
-                    if row.primary_sentiment_label != row.sentiment_label:
-                        raise RuntimeError(
-                            f'Run {run_id} qualitative row {row.id} label drifted on '
-                            'primary_fallback.'
-                        )
-                    if row.primary_sentiment_distribution != row.sentiment_distribution:
-                        raise RuntimeError(
-                            f'Run {run_id} qualitative row {row.id} distribution drifted on '
-                            'primary_fallback.'
-                        )
-                    if primary_confidence != Decimal(str(row.confidence_score)):
-                        raise RuntimeError(
-                            f'Run {run_id} qualitative row {row.id} confidence drifted on '
-                            'primary_fallback.'
-                        )
-                else:
-                    if row.low_confidence:
-                        raise RuntimeError(
-                            f'Run {run_id} qualitative row {row.id} unexpectedly set '
-                            'low_confidence=true for gemini.'
-                        )
-            else:
-                if row.analysis_source is not AnalysisSource.PRIMARY:
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {row.id} expected analysis_source=primary '
-                        'when Gemini is disabled, '
-                        f'found {row.analysis_source.value}.'
-                    )
-                if row.low_confidence:
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {row.id} unexpectedly set '
-                        'low_confidence=true while Gemini is disabled.'
-                    )
-                if row.primary_sentiment_label != row.sentiment_label:
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {row.id} label drifted between primary '
-                        'and authoritative fields.'
-                    )
-                if row.primary_sentiment_distribution != row.sentiment_distribution:
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {row.id} distribution drifted between '
-                        'primary and authoritative fields.'
-                    )
-                if primary_confidence != Decimal(str(row.confidence_score)):
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {row.id} confidence drifted between '
-                        'primary and authoritative fields.'
-                    )
+            if row.analysis_source is not AnalysisSource.PRIMARY:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} expected analysis_source=primary '
+                    f'for below-threshold primary analysis, found {row.analysis_source.value}.'
+                )
+            if not row.low_confidence:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} expected low_confidence=true for '
+                    'below-threshold primary analysis.'
+                )
+            if row.primary_sentiment_label != row.sentiment_label:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} label drifted between primary and '
+                    'authoritative fields.'
+                )
+            if row.primary_sentiment_distribution != row.sentiment_distribution:
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} distribution drifted between '
+                    'primary and authoritative fields.'
+                )
+            if primary_confidence != Decimal(str(row.confidence_score)):
+                raise RuntimeError(
+                    f'Run {run_id} qualitative row {row.id} confidence drifted between primary '
+                    'and authoritative fields.'
+                )
             continue
 
         if row.analysis_source is not AnalysisSource.PRIMARY:
@@ -570,7 +532,6 @@ async def _verify_run_against_expectation(
             f'{sorted(missing_keyphrase_response_ids)}.'
         )
 
-    expected_gemini_keyphrase_found = False
     for response_id in sorted(non_skipped_response_ids):
         parent_row = qualitative_rows_by_id[response_id]
         response_keyphrases = keyphrases_by_response_id[response_id]
@@ -620,57 +581,10 @@ async def _verify_run_against_expectation(
                         f'{keyphrase_row.id} drifted from the parent authoritative label.'
                     )
                 continue
-
-            if keyphrase_row.analysis_source is None:
-                raise RuntimeError(
-                    f'Run {run_id} qualitative row {response_id} analyzed keyphrase '
-                    f'{keyphrase_row.id} is missing analysis_source.'
-                )
-            if keyphrase_row.confidence_score is None:
-                raise RuntimeError(
-                    f'Run {run_id} qualitative row {response_id} analyzed keyphrase '
-                    f'{keyphrase_row.id} is missing confidence_score.'
-                )
-            if keyphrase_row.analysis_source is AnalysisSource.PRIMARY_FALLBACK:
-                if not keyphrase_row.low_confidence:
-                    raise RuntimeError(
-                        f'Run {run_id} qualitative row {response_id} primary_fallback keyphrase '
-                        f'{keyphrase_row.id} expected low_confidence=true.'
-                    )
-                continue
-            if (
-                not qa_settings.analysis_pipeline_gemini_enabled
-                and keyphrase_row.analysis_source is not AnalysisSource.PRIMARY
-            ):
-                raise RuntimeError(
-                    f'Run {run_id} qualitative row {response_id} keyphrase '
-                    f'{keyphrase_row.id} expected analysis_source=primary while Gemini is '
-                    f'disabled, found {keyphrase_row.analysis_source.value}.'
-                )
-            if keyphrase_row.low_confidence:
-                raise RuntimeError(
-                    f'Run {run_id} qualitative row {response_id} keyphrase '
-                    f'{keyphrase_row.id} unexpectedly set low_confidence=true.'
-                )
-            if (
-                qa_settings.analysis_pipeline_gemini_enabled
-                and expectation.expected_sanitized_response_text is not None
-                and expectation.expected_gemini_keyphrase_text is not None
-                and parent_row.raw_text == expectation.expected_sanitized_response_text
-                and keyphrase_row.keyphrase_text == expectation.expected_gemini_keyphrase_text
-                and keyphrase_row.analysis_source is AnalysisSource.GEMINI
-            ):
-                expected_gemini_keyphrase_found = True
-
-    if (
-        qa_settings.analysis_pipeline_gemini_enabled
-        and expectation.expected_gemini_keyphrase_text is not None
-        and not expected_gemini_keyphrase_found
-    ):
-        raise RuntimeError(
-            f'Run {run_id} expected a persisted Gemini-routed keyphrase row for '
-            f'{expectation.expected_gemini_keyphrase_text!r}.'
-        )
+            raise RuntimeError(
+                f'Run {run_id} qualitative row {response_id} keyphrase {keyphrase_row.id} '
+                'unexpectedly used analyzed sentiment. Expected inherited keyphrase sentiment.'
+            )
 
     await _verify_subject_question_rows(
         session,
@@ -807,7 +721,8 @@ async def _verify_materialized_results(
     faculty_scope = await _load_materialization_faculty_scope(session, period_id=run.period_id)
 
     question_rows_by_scope: dict[
-        tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+        tuple[int, AnalysisEvaluatorRole],
+        list[EvaluationAnalysisQuantitativeAccumulator],
     ] = defaultdict(list)
     for row in question_rows:
         question_rows_by_scope[(int(row.faculty_id), row.evaluator_role)].append(row)
@@ -1282,7 +1197,10 @@ async def _load_materialization_role_contexts(
 
     bindings_by_role = {binding.evaluator_role: binding for binding in period.assignments}
     contexts: dict[AnalysisEvaluatorRole, _QaRoleContext] = {}
-    for evaluator_role in (IntendedEvaluator.STUDENT, IntendedEvaluator.DEPARTMENT_HEAD):
+    for evaluator_role in (
+        IntendedEvaluator.STUDENT,
+        IntendedEvaluator.DEPARTMENT_HEAD,
+    ):
         binding = bindings_by_role[evaluator_role]
         if binding.template is None:
             raise RuntimeError(
@@ -1366,7 +1284,8 @@ def _build_expected_faculty_quantitative_result(
     run: EvaluationAnalysisRun,
     role_contexts: dict[AnalysisEvaluatorRole, _QaRoleContext],
     question_rows_by_scope: dict[
-        tuple[int, AnalysisEvaluatorRole], list[EvaluationAnalysisQuantitativeAccumulator]
+        tuple[int, AnalysisEvaluatorRole],
+        list[EvaluationAnalysisQuantitativeAccumulator],
     ],
     criterion_rows_by_scope: dict[
         tuple[int, AnalysisEvaluatorRole],
@@ -1510,10 +1429,16 @@ def _build_expected_separate_quantitative_values(
         criterion_averages[int(row.criterion_id)] = Decimal(str(row.criterion_average))
 
     student_quantitative = _quantize(
-        sum((Decimal(str(row.weighted_sum)) for row in student_criterion_rows), Decimal('0'))
+        sum(
+            (Decimal(str(row.weighted_sum)) for row in student_criterion_rows),
+            Decimal('0'),
+        )
     )
     department_quantitative = _quantize(
-        sum((Decimal(str(row.weighted_sum)) for row in department_criterion_rows), Decimal('0'))
+        sum(
+            (Decimal(str(row.weighted_sum)) for row in department_criterion_rows),
+            Decimal('0'),
+        )
     )
     student_normalized = _normalize_quantitative_score(
         quantitative_score=student_quantitative if student_criterion_rows else None,
@@ -1567,15 +1492,7 @@ def _build_expected_faculty_qualitative_result(
         return None
 
     analyzed_rows = [row for row in qualitative_rows if not row.skipped]
-    low_confidence_response_count = sum(
-        1
-        for row in analyzed_rows
-        if bool(row.low_confidence)
-        or (
-            row.analysis_source is not None
-            and row.analysis_source.value in _LOW_CONFIDENCE_SOURCE_VALUES
-        )
-    )
+    low_confidence_response_count = sum(1 for row in analyzed_rows if bool(row.low_confidence))
     if not analyzed_rows:
         qualitative_score = None
         dominant_sentiment = None
@@ -1585,7 +1502,10 @@ def _build_expected_faculty_qualitative_result(
         top_keywords: list[dict[str, object]] = []
     else:
         qualitative_score = _quantize(
-            sum((Decimal(str(row.qualitative_score)) for row in analyzed_rows), Decimal('0'))
+            sum(
+                (Decimal(str(row.qualitative_score)) for row in analyzed_rows),
+                Decimal('0'),
+            )
             / Decimal(len(analyzed_rows))
         )
         dominant_sentiment = _resolve_dominant_response_sentiment(analyzed_rows)
@@ -1942,7 +1862,11 @@ def _build_top_keywords(
             )
         dominant_label = max(
             label_counts,
-            key=lambda label: (label_counts[label], label_confidence_totals[label], label),
+            key=lambda label: (
+                label_counts[label],
+                label_confidence_totals[label],
+                label,
+            ),
         )
         keywords.append(
             {
@@ -1952,7 +1876,10 @@ def _build_top_keywords(
             }
         )
     keywords.sort(
-        key=lambda keyword: (-int(keyword['frequency']), str(keyword['normalized_keyphrase']))
+        key=lambda keyword: (
+            -int(keyword['frequency']),
+            str(keyword['normalized_keyphrase']),
+        )
     )
     return keywords[:top_k]
 
@@ -1973,7 +1900,9 @@ def _resolve_dominant_response_sentiment(
     return AnalysisSentimentLabel(resolved)
 
 
-def _resolve_mode(values: list[AnalysisSentimentLabel]) -> AnalysisSentimentLabel | None:
+def _resolve_mode(
+    values: list[AnalysisSentimentLabel],
+) -> AnalysisSentimentLabel | None:
     if not values:
         return None
     counts = Counter(value.value for value in values)

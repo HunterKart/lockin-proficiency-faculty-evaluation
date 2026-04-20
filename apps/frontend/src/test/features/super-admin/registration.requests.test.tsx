@@ -130,7 +130,13 @@ function installHandlers(state: {
       const pageSize = Number(url.searchParams.get('pageSize') ?? '25')
 
       let items = [...state.records]
-      if (status) {
+      if (status === 'in_review') {
+        items = items.filter(
+          (item) =>
+            (item.status === 'pending_review' || item.status === 'pending_contract') &&
+            item.claim?.status === 'active',
+        )
+      } else if (status) {
         items = items.filter((item) => item.status === status)
       }
       if (search.length > 0) {
@@ -256,6 +262,46 @@ describe('Platform Admin registration requests workbench', () => {
 
     await user.click(screen.getByRole('button', { name: /Bulk archive/i }))
     await waitFor(() => expect(archiveSpy).toHaveBeenCalledWith({ requestIds: [11] }))
+  })
+
+  it('loads in-review requests from backend status filter instead of local page fan-out', async () => {
+    installHandlers({
+      records: [
+        buildListItem({
+          id: 31,
+          status: 'pending_review',
+          universityName: 'Claimed Review University',
+          claim: {
+            status: 'active',
+            claimedBy: { id: 9, fullName: 'Platform Admin' },
+            claimStartedAt: '2026-04-03T10:00:00+08:00',
+            lastHeartbeatAt: '2026-04-03T10:05:00+08:00',
+            expiresAt: '2026-04-03T10:20:00+08:00',
+            isOwnedByRequester: false,
+          },
+        }),
+        buildListItem({
+          id: 32,
+          status: 'pending_contract',
+          universityName: 'Unclaimed Contract University',
+        }),
+      ],
+      detailsById: {
+        31: buildDetail({ id: 31, status: 'pending_review' }),
+        32: buildDetail({ id: 32, status: 'pending_contract' }),
+      },
+    })
+
+    renderWithQueryClient(<RequestsWorkbench />)
+    const user = userEvent.setup()
+
+    await selectOptionByLabel(user, 'Filter by status', 'In Review')
+
+    const table = await screen.findByRole('table')
+    await waitFor(() => {
+      expect(within(table).getByText('Claimed Review University')).toBeInTheDocument()
+    })
+    expect(within(table).queryByText('Unclaimed Contract University')).not.toBeInTheDocument()
   })
 
   it('previews PDF attachments through an authenticated blob fetch', async () => {

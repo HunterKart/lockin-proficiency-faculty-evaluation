@@ -426,7 +426,6 @@ class EvaluationAnalysisPreflightService(BaseEvaluationService):
                 'The configured keyphrase runtime assets are not available locally.',
                 code='analysis_keyphrase_assets_unavailable',
                 meta={
-                    'keybert_model_name': self.settings.analysis_pipeline_keybert_model_name,
                     'spacy_model_name': self.settings.analysis_pipeline_spacy_model_name,
                 },
             ) from exc

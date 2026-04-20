@@ -15,7 +15,10 @@ from app.core.rate_limiter import limiter
 from app.core.timezone import ensure_timezone, now
 from app.db.session import get_session
 from app.models.contact_inquiry import ContactInquiry
-from app.schemas.contact_inquiry import ContactInquiryCreate, ContactInquirySuccessResponse
+from app.schemas.contact_inquiry import (
+    ContactInquiryCreate,
+    ContactInquirySuccessResponse,
+)
 
 logger = logging.getLogger(__name__)
 

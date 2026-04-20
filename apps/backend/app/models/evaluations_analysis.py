@@ -71,8 +71,6 @@ class AnalysisScoreComposition(str, Enum):
 
 class AnalysisSource(str, Enum):
     PRIMARY = 'primary'
-    GEMINI = 'gemini'
-    PRIMARY_FALLBACK = 'primary_fallback'
 
 
 class AnalysisSentimentLabel(str, Enum):
@@ -203,6 +201,11 @@ class EvaluationAnalysisRun(Base):
     )
     batch_size: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     batch_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
+    source_record_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default='0',
+    )
     batches_completed: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     batches_skipped: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     no_responses: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default='0')
@@ -262,8 +265,10 @@ class EvaluationAnalysisBatch(Base):
         default=AnalysisBatchStatus.PENDING,
         server_default=AnalysisBatchStatus.PENDING.value,
     )
-    response_id_start: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
-    response_id_end: Mapped[int] = mapped_column(SQLBigInt, nullable=False)
+    response_id_start: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    response_id_end: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    historical_record_id_start: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
+    historical_record_id_end: Mapped[int | None] = mapped_column(SQLBigInt, nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default='0')
     error_tier: Mapped[str | None] = mapped_column(String(16), nullable=True)
     error_summary: Mapped[dict | None] = mapped_column(JSON, nullable=True)
@@ -280,6 +285,17 @@ class EvaluationAnalysisBatch(Base):
     )
 
     run: Mapped[EvaluationAnalysisRun] = relationship(back_populates='batches')
+
+    @property
+    def has_live_scope(self) -> bool:
+        return self.response_id_start is not None and self.response_id_end is not None
+
+    @property
+    def has_historical_scope(self) -> bool:
+        return (
+            self.historical_record_id_start is not None
+            and self.historical_record_id_end is not None
+        )
 
 
 class EvaluationAnalysisQuantitativeAccumulator(Base):
@@ -466,8 +482,7 @@ class EvaluationAnalysisQualitativeResponse(Base):
             name='uq_eval_analysis_responses_run_hist_question',
         ),
         CheckConstraint(
-            "(analysis_source = 'primary_fallback' AND low_confidence = 1) "
-            "OR (analysis_source IN ('primary', 'gemini') AND low_confidence = 0)",
+            "(analysis_source = 'primary' AND low_confidence IN (0, 1))",
             name='ck_eval_analysis_responses_low_confidence',
         ),
     )

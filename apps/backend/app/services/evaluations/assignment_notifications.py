@@ -293,7 +293,9 @@ class AssignmentNotificationService(BaseEvaluationService):
         rows = (
             await self.session.execute(
                 select(
-                    Notification.recipient_id, Notification.content, Notification.metadata_
+                    Notification.recipient_id,
+                    Notification.content,
+                    Notification.metadata_,
                 ).where(
                     Notification.recipient_id.in_(recipient_ids),
                     Notification.action_type == action_type,

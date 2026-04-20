@@ -31,7 +31,7 @@ class NotificationStatus(str, Enum):
 
 
 class Notification(Base):
-    """Lightweight in-app notification for Super Admin events."""
+    """Lightweight in-app notification for platform-admin events."""
 
     __tablename__ = 'notifications'
 

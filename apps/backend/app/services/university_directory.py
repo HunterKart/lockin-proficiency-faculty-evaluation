@@ -40,7 +40,10 @@ from app.services.account_activation import (
 )
 from app.services.auth.rbac import fetch_role_names
 from app.services.auth.session_store import AuthSessionStore
-from app.services.queue import EmailEnqueueError, enqueue_university_admin_invitation_email
+from app.services.queue import (
+    EmailEnqueueError,
+    enqueue_university_admin_invitation_email,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +102,7 @@ async def ensure_super_admin_only(
     user_id: int,
 ) -> None:
     roles = await fetch_role_names(session, user_id)
-    if RoleName.SUPER_ADMIN not in roles:
+    if RoleName.PLATFORM_ADMIN not in roles:
         raise UniversityDirectoryError(
             code='FORBIDDEN',
             message='You are not allowed to perform this action.',
@@ -295,7 +298,10 @@ async def _resolve_primary_admin(
         select(User)
         .join(UserRole, UserRole.user_id == User.id)
         .join(Role, Role.id == UserRole.role_id)
-        .where(User.university_id == university.id, Role.name == RoleName.UNIVERSITY_ADMIN.value)
+        .where(
+            User.university_id == university.id,
+            Role.name == RoleName.UNIVERSITY_ADMIN.value,
+        )
         .order_by(case((User.status == UserStatus.ACTIVE, 0), else_=1), User.id.asc())
         .limit(1)
     )
@@ -457,7 +463,10 @@ async def _load_admin_accounts(
         select(User)
         .join(UserRole, UserRole.user_id == User.id)
         .join(Role, Role.id == UserRole.role_id)
-        .where(User.university_id == university_id, Role.name == RoleName.UNIVERSITY_ADMIN.value)
+        .where(
+            User.university_id == university_id,
+            Role.name == RoleName.UNIVERSITY_ADMIN.value,
+        )
         .order_by(
             case((User.status == UserStatus.ACTIVE, 0), else_=1),
             User.last_name.asc(),
@@ -581,7 +590,10 @@ async def invite_university_admin(
     token = await _create_invitation_token(session, user=user, university=university)
 
     audit_action = 'UNIVERSITY_ADMIN_INVITED'
-    audit_details: dict[str, object] | None = {'invitedUserId': user.id, 'email': user.email}
+    audit_details: dict[str, object] | None = {
+        'invitedUserId': user.id,
+        'email': user.email,
+    }
     if request_trace_id:
         audit_details['requestId'] = request_trace_id
 
@@ -599,7 +611,11 @@ async def invite_university_admin(
             audit_details['requestId'] = request_trace_id
         logger.warning(
             'university_directory.invite_enqueue_failed',
-            extra={'user_id': user.id, 'university_id': university.id, 'reason': str(exc)},
+            extra={
+                'user_id': user.id,
+                'university_id': university.id,
+                'reason': str(exc),
+            },
         )
 
     session.add(
@@ -696,7 +712,10 @@ async def resend_university_admin_invitation(
 
     token = await _create_invitation_token(session, user=user, university=university)
     audit_action = 'UNIVERSITY_ADMIN_INVITATION_RESENT'
-    audit_details: dict[str, object] | None = {'email': user.email, 'invitedUserId': user.id}
+    audit_details: dict[str, object] | None = {
+        'email': user.email,
+        'invitedUserId': user.id,
+    }
     if request_trace_id:
         audit_details['requestId'] = request_trace_id
 
@@ -709,12 +728,20 @@ async def resend_university_admin_invitation(
         )
     except EmailEnqueueError as exc:
         audit_action = 'UNIVERSITY_ADMIN_INVITATION_RESEND_FAILED'
-        audit_details = {'email': user.email, 'reason': str(exc), 'invitedUserId': user.id}
+        audit_details = {
+            'email': user.email,
+            'reason': str(exc),
+            'invitedUserId': user.id,
+        }
         if request_trace_id:
             audit_details['requestId'] = request_trace_id
         logger.warning(
             'university_directory.invite_resend_enqueue_failed',
-            extra={'user_id': user.id, 'university_id': university.id, 'reason': str(exc)},
+            extra={
+                'user_id': user.id,
+                'university_id': university.id,
+                'reason': str(exc),
+            },
         )
 
     session.add(

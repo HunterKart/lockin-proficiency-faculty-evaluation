@@ -10,7 +10,10 @@ from app.api.responses import error_response
 from app.db.session import get_session
 from app.models.role import RoleName
 from app.models.user import User
-from app.schemas.super_admin_dashboard import SuperAdminDashboardSummary, UniversityGrowthResponse
+from app.schemas.super_admin_dashboard import (
+    SuperAdminDashboardSummary,
+    UniversityGrowthResponse,
+)
 from app.services.auth.dependencies import require_session_user
 from app.services.auth.rbac import fetch_role_names
 from app.services.registration.dashboard import (
@@ -25,13 +28,13 @@ SessionUser = Annotated[User, Depends(require_session_user)]
 
 async def _is_super_admin(session: AsyncSession, user: User) -> bool:
     roles = await fetch_role_names(session, user.id)
-    return RoleName.SUPER_ADMIN in roles
+    return RoleName.PLATFORM_ADMIN in roles
 
 
 @router.get(
     '/summary',
     response_model=SuperAdminDashboardSummary,
-    summary='Get super admin dashboard summary',
+    summary='Get platform admin dashboard summary',
 )
 async def get_dashboard_summary(
     request: Request,

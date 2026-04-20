@@ -41,9 +41,13 @@ from app.schemas.evaluations.ai_suggestions import (
     DepartmentHeadAISuggestionsGenerateRequest,
     DepartmentHeadAISuggestionsGenerateResponse,
     DepartmentHeadAISuggestionsListScope,
+    DepartmentHeadAISuggestionsReadinessRequest,
+    DepartmentHeadAISuggestionsReadinessResponse,
     DepartmentHeadAISuggestionsScopeMetadata,
     FacultyAISuggestionsGenerateRequest,
     FacultyAISuggestionsGenerateResponse,
+    FacultyAISuggestionsReadinessRequest,
+    FacultyAISuggestionsReadinessResponse,
     FacultyAISuggestionsScopeMetadata,
 )
 from app.schemas.evaluations.analysis_results import (
@@ -225,9 +229,7 @@ class GeminiAISuggestionsService:
             settings=settings,
             pool_name=GEMINI_POOL_AI_SUGGESTIONS,
         )
-        model_name = getattr(settings, 'gemini_default_model', None) or getattr(
-            settings, 'analysis_pipeline_gemini_model', 'gemini-2.5-flash-lite'
-        )
+        model_name = getattr(settings, 'gemini_default_model', None) or 'gemini-2.5-flash-lite'
         return cls(api_keys=pool.api_keys, model_name=model_name)
 
     def generate(
@@ -583,7 +585,8 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
                 EvaluationAISuggestionRun.filter_fingerprint == filter_fingerprint,
             )
             .order_by(
-                EvaluationAISuggestionRun.created_at.desc(), EvaluationAISuggestionRun.id.desc()
+                EvaluationAISuggestionRun.created_at.desc(),
+                EvaluationAISuggestionRun.id.desc(),
             )
             .limit(1)
         )
@@ -771,7 +774,8 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
         items = (
             await self.session.scalars(
                 base_stmt.order_by(
-                    EvaluationAISuggestionRun.created_at.desc(), EvaluationAISuggestionRun.id.desc()
+                    EvaluationAISuggestionRun.created_at.desc(),
+                    EvaluationAISuggestionRun.id.desc(),
                 )
                 .offset((normalized_page - 1) * normalized_page_size)
                 .limit(normalized_page_size)
@@ -918,9 +922,15 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
             ('Target faculty', detail.scope.faculty_name),
             ('Academic year', self._format_pdf_label(detail.period.school_year_label)),
             ('Semester', self._format_pdf_label(detail.period.semester)),
-            ('Assessment period', self._format_pdf_label(detail.period.assessment_period)),
+            (
+                'Assessment period',
+                self._format_pdf_label(detail.period.assessment_period),
+            ),
             ('Subject', subject_label),
-            ('Evaluator source', self._humanize_evaluator_source(detail.evaluator_source.selected)),
+            (
+                'Evaluator source',
+                self._humanize_evaluator_source(detail.evaluator_source.selected),
+            ),
             ('Respondents', str(detail.respondent_count)),
             ('Model', detail.model_name),
         ]
@@ -1134,6 +1144,29 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             run_id=run_id,
         )
 
+    async def get_department_head_readiness(
+        self,
+        *,
+        user: User,
+        payload: DepartmentHeadAISuggestionsReadinessRequest,
+    ) -> DepartmentHeadAISuggestionsReadinessResponse:
+        self._require_department_assignment(user)
+        (
+            target_user,
+            scope,
+            period_meta,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_department_head_context(user=user, payload=payload)
+        return await self._build_department_head_readiness_response(
+            target_user=target_user,
+            scope=scope,
+            period_meta=period_meta,
+            resolved=resolved,
+            filter_context_label=filter_context_label,
+            evaluator_source=payload.evaluator_source,
+        )
+
     async def generate_department_head_suggestions(
         self,
         *,
@@ -1141,34 +1174,32 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         payload: DepartmentHeadAISuggestionsGenerateRequest,
     ) -> DepartmentHeadAISuggestionsGenerateResponse:
         self._require_department_assignment(user)
-        target_user = await self._resolve_target_user(user=user, payload=payload)
-        scope = DepartmentHeadAISuggestionsScopeMetadata(
-            mode=payload.scope,
-            faculty_id=int(target_user.id),
-            faculty_name=self._display_name(target_user),
-        )
-        period_meta, resolved = await self._resolve_period_meta(
-            university_id=user.university_id,
-            period_id=payload.period_id,
-        )
-        filter_context_label = self._build_filter_context_label(
-            scope=payload.scope,
-            user=target_user,
-            period=period_meta,
+        (
+            target_user,
+            scope,
+            period_meta,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_department_head_context(
+            user=user,
+            payload=DepartmentHeadAISuggestionsReadinessRequest(
+                scope=payload.scope,
+                period_id=payload.period_id,
+                faculty_id=payload.faculty_id,
+                evaluator_source=payload.evaluator_source,
+            ),
         )
         if resolved.run is None:
-            return DepartmentHeadAISuggestionsGenerateResponse(
+            readiness = await self._build_department_head_readiness_response(
+                target_user=target_user,
                 scope=scope,
-                period=period_meta,
-                respondent_count=0,
+                period_meta=period_meta,
+                resolved=resolved,
                 filter_context_label=filter_context_label,
-                evaluator_source=AnalysisResultEvaluatorSourceState(
-                    selected=payload.evaluator_source
-                ),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                evaluator_source=payload.evaluator_source,
+            )
+            return DepartmentHeadAISuggestionsGenerateResponse.model_validate(
+                readiness.model_dump(mode='json')
             )
 
         fingerprint = self._build_filter_fingerprint(
@@ -1189,45 +1220,26 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
             filter_fingerprint=fingerprint,
             confirm_regenerate=payload.confirm_regenerate,
         )
-
-        aggregation = await self._aggregate_for_source(
-            run=resolved.run,
+        readiness = await self._build_department_head_readiness_response(
+            target_user=target_user,
+            scope=scope,
+            period_meta=period_meta,
+            resolved=resolved,
+            filter_context_label=filter_context_label,
             evaluator_source=payload.evaluator_source,
         )
-        faculty_bundle = self._find_faculty_bundle(
-            aggregation=aggregation,
-            faculty_id=int(target_user.id),
-        )
-        if faculty_bundle is None:
-            return DepartmentHeadAISuggestionsGenerateResponse(
-                scope=scope,
-                period=period_meta,
-                respondent_count=0,
-                filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
-                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
+        if readiness.empty_state.is_empty:
+            return DepartmentHeadAISuggestionsGenerateResponse.model_validate(
+                readiness.model_dump(mode='json')
             )
 
+        respondent_count = readiness.respondent_count
         qualitative_rows = await self._load_qualitative_rows_for_scope(
             run_id=resolved.run.id,
             faculty_id=int(target_user.id),
             evaluator_source=payload.evaluator_source,
         )
         evidence_rows = self._prompt_evidence_rows(qualitative_rows)
-        respondent_count = await self._count_scope_responses(
-            run=resolved.run,
-            faculty_ids=[int(target_user.id)],
-            evaluator_source=payload.evaluator_source,
-        )
-        if not evidence_rows or respondent_count <= 0:
-            return DepartmentHeadAISuggestionsGenerateResponse(
-                scope=scope,
-                period=period_meta,
-                respondent_count=max(respondent_count, 0),
-                filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
-                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
-            )
 
         faculty_scope = await self._build_faculty_scope(user=target_user)
         template_detail = await self._build_template_detail_for_faculty_scope(
@@ -1283,11 +1295,112 @@ class DepartmentHeadAISuggestionsService(_BaseAISuggestionsService):
         )
         return response
 
+    async def _prepare_department_head_context(
+        self,
+        *,
+        user: User,
+        payload: DepartmentHeadAISuggestionsReadinessRequest,
+    ) -> tuple[
+        User,
+        DepartmentHeadAISuggestionsScopeMetadata,
+        object,
+        object,
+        str,
+    ]:
+        target_user = await self._resolve_target_user(user=user, payload=payload)
+        scope = DepartmentHeadAISuggestionsScopeMetadata(
+            mode=payload.scope,
+            faculty_id=int(target_user.id),
+            faculty_name=self._display_name(target_user),
+        )
+        period_meta, resolved = await self._resolve_period_meta(
+            university_id=user.university_id,
+            period_id=payload.period_id,
+        )
+        filter_context_label = self._build_filter_context_label(
+            scope=payload.scope,
+            user=target_user,
+            period=period_meta,
+        )
+        return target_user, scope, period_meta, resolved, filter_context_label
+
+    async def _build_department_head_readiness_response(
+        self,
+        *,
+        target_user: User,
+        scope: DepartmentHeadAISuggestionsScopeMetadata,
+        period_meta,
+        resolved,
+        filter_context_label: str,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> DepartmentHeadAISuggestionsReadinessResponse:
+        if resolved.run is None:
+            return DepartmentHeadAISuggestionsReadinessResponse(
+                scope=scope,
+                period=period_meta,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=AnalysisResultEvaluatorSourceState(selected=evaluator_source),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
+                ),
+            )
+
+        aggregation = await self._aggregate_for_source(
+            run=resolved.run,
+            evaluator_source=evaluator_source,
+        )
+        faculty_bundle = self._find_faculty_bundle(
+            aggregation=aggregation,
+            faculty_id=int(target_user.id),
+        )
+        if faculty_bundle is None:
+            return DepartmentHeadAISuggestionsReadinessResponse(
+                scope=scope,
+                period=period_meta,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+            )
+
+        qualitative_rows = await self._load_qualitative_rows_for_scope(
+            run_id=resolved.run.id,
+            faculty_id=int(target_user.id),
+            evaluator_source=evaluator_source,
+        )
+        evidence_rows = self._prompt_evidence_rows(qualitative_rows)
+        respondent_count = await self._count_scope_responses(
+            run=resolved.run,
+            faculty_ids=[int(target_user.id)],
+            evaluator_source=evaluator_source,
+        )
+        if not evidence_rows or respondent_count <= 0:
+            return DepartmentHeadAISuggestionsReadinessResponse(
+                scope=scope,
+                period=period_meta,
+                respondent_count=max(respondent_count, 0),
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+            )
+
+        return DepartmentHeadAISuggestionsReadinessResponse(
+            scope=scope,
+            period=period_meta,
+            respondent_count=respondent_count,
+            filter_context_label=filter_context_label,
+            evaluator_source=self._build_evaluator_source_state(evaluator_source),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+        )
+
     async def _resolve_target_user(
         self,
         *,
         user: User,
-        payload: DepartmentHeadAISuggestionsGenerateRequest,
+        payload: DepartmentHeadAISuggestionsGenerateRequest
+        | DepartmentHeadAISuggestionsReadinessRequest,
     ) -> User:
         if payload.scope == AISuggestionScopeMode.SELF:
             return user
@@ -1379,6 +1492,29 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         )
         return self._to_saved_run_detail(record)
 
+    async def get_faculty_readiness(
+        self,
+        *,
+        user: User,
+        payload: FacultyAISuggestionsReadinessRequest,
+    ) -> FacultyAISuggestionsReadinessResponse:
+        (
+            scope,
+            period_meta,
+            selected_subject,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_faculty_context(user=user, payload=payload)
+        return await self._build_faculty_readiness_response(
+            user=user,
+            scope=scope,
+            period_meta=period_meta,
+            selected_subject=selected_subject,
+            resolved=resolved,
+            filter_context_label=filter_context_label,
+            evaluator_source=payload.evaluator_source,
+        )
+
     async def archive_saved_run(
         self,
         *,
@@ -1421,44 +1557,32 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
         user: User,
         payload: FacultyAISuggestionsGenerateRequest,
     ) -> FacultyAISuggestionsGenerateResponse:
-        scope = FacultyAISuggestionsScopeMetadata(
-            faculty_id=int(user.id),
-            faculty_name=self._display_name(user),
-        )
-        period_meta, resolved = await self._resolve_period_meta(
-            university_id=user.university_id,
-            period_id=payload.period_id,
-        )
-        selected_subject = await self._resolve_selected_subject(
-            university_id=user.university_id,
-            faculty_id=int(user.id),
-            period_id=payload.period_id,
-            subject_id=payload.subject_id,
-        )
-        if payload.subject_id is not None and selected_subject is None:
-            raise FacultyAISuggestionsAccessError(
-                code='AI_SUGGESTIONS_SUBJECT_UNAVAILABLE',
-                message='The selected subject is not available for this faculty period.',
-                status_code=404,
-            )
-        filter_context_label = self._build_filter_context_label(
-            period=period_meta,
-            selected_subject=selected_subject,
+        (
+            scope,
+            period_meta,
+            selected_subject,
+            resolved,
+            filter_context_label,
+        ) = await self._prepare_faculty_context(
+            user=user,
+            payload=FacultyAISuggestionsReadinessRequest(
+                period_id=payload.period_id,
+                subject_id=payload.subject_id,
+                evaluator_source=payload.evaluator_source,
+            ),
         )
         if resolved.run is None:
-            return FacultyAISuggestionsGenerateResponse(
+            readiness = await self._build_faculty_readiness_response(
+                user=user,
                 scope=scope,
-                period=period_meta,
+                period_meta=period_meta,
                 selected_subject=selected_subject,
-                respondent_count=0,
+                resolved=resolved,
                 filter_context_label=filter_context_label,
-                evaluator_source=AnalysisResultEvaluatorSourceState(
-                    selected=payload.evaluator_source
-                ),
-                empty_state=AnalysisResultEmptyState(
-                    is_empty=True,
-                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
-                ),
+                evaluator_source=payload.evaluator_source,
+            )
+            return FacultyAISuggestionsGenerateResponse.model_validate(
+                readiness.model_dump(mode='json')
             )
 
         fingerprint = self._build_filter_fingerprint(
@@ -1479,23 +1603,21 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             filter_fingerprint=fingerprint,
             confirm_regenerate=payload.confirm_regenerate,
         )
-
-        aggregation = await self._aggregate_for_source(
-            run=resolved.run,
+        readiness = await self._build_faculty_readiness_response(
+            user=user,
+            scope=scope,
+            period_meta=period_meta,
+            selected_subject=selected_subject,
+            resolved=resolved,
+            filter_context_label=filter_context_label,
             evaluator_source=payload.evaluator_source,
         )
-        faculty_bundle = self._find_faculty_bundle(aggregation=aggregation, faculty_id=int(user.id))
-        if faculty_bundle is None:
-            return FacultyAISuggestionsGenerateResponse(
-                scope=scope,
-                period=period_meta,
-                selected_subject=selected_subject,
-                respondent_count=0,
-                filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
-                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
+        if readiness.empty_state.is_empty:
+            return FacultyAISuggestionsGenerateResponse.model_validate(
+                readiness.model_dump(mode='json')
             )
 
+        respondent_count = readiness.respondent_count
         qualitative_rows = await self._load_qualitative_rows_for_scope(
             run_id=resolved.run.id,
             faculty_id=int(user.id),
@@ -1505,22 +1627,6 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             qualitative_rows,
             subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
         )
-        respondent_count = await self._count_scope_responses(
-            run=resolved.run,
-            faculty_ids=[int(user.id)],
-            evaluator_source=payload.evaluator_source,
-            subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
-        )
-        if not evidence_rows or respondent_count <= 0:
-            return FacultyAISuggestionsGenerateResponse(
-                scope=scope,
-                period=period_meta,
-                selected_subject=selected_subject,
-                respondent_count=max(respondent_count, 0),
-                filter_context_label=filter_context_label,
-                evaluator_source=self._build_evaluator_source_state(payload.evaluator_source),
-                empty_state=self._empty_state_for_scope(evaluator_source=payload.evaluator_source),
-            )
 
         faculty_scope = await self._build_faculty_scope(user=user)
         template_detail = await self._build_template_detail_for_faculty_scope(
@@ -1578,6 +1684,121 @@ class FacultyAISuggestionsService(_BaseAISuggestionsService):
             suggestion_result=suggestion_result,
         )
         return response
+
+    async def _prepare_faculty_context(
+        self,
+        *,
+        user: User,
+        payload: FacultyAISuggestionsReadinessRequest,
+    ) -> tuple[
+        FacultyAISuggestionsScopeMetadata,
+        object,
+        AnalysisSubjectOption | None,
+        object,
+        str,
+    ]:
+        scope = FacultyAISuggestionsScopeMetadata(
+            faculty_id=int(user.id),
+            faculty_name=self._display_name(user),
+        )
+        period_meta, resolved = await self._resolve_period_meta(
+            university_id=user.university_id,
+            period_id=payload.period_id,
+        )
+        selected_subject = await self._resolve_selected_subject(
+            university_id=user.university_id,
+            faculty_id=int(user.id),
+            period_id=payload.period_id,
+            subject_id=payload.subject_id,
+        )
+        if payload.subject_id is not None and selected_subject is None:
+            raise FacultyAISuggestionsAccessError(
+                code='AI_SUGGESTIONS_SUBJECT_UNAVAILABLE',
+                message='The selected subject is not available for this faculty period.',
+                status_code=404,
+            )
+        filter_context_label = self._build_filter_context_label(
+            period=period_meta,
+            selected_subject=selected_subject,
+        )
+        return scope, period_meta, selected_subject, resolved, filter_context_label
+
+    async def _build_faculty_readiness_response(
+        self,
+        *,
+        user: User,
+        scope: FacultyAISuggestionsScopeMetadata,
+        period_meta,
+        selected_subject: AnalysisSubjectOption | None,
+        resolved,
+        filter_context_label: str,
+        evaluator_source: AnalysisResultEvaluatorSource,
+    ) -> FacultyAISuggestionsReadinessResponse:
+        if resolved.run is None:
+            return FacultyAISuggestionsReadinessResponse(
+                scope=scope,
+                period=period_meta,
+                selected_subject=selected_subject,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=AnalysisResultEvaluatorSourceState(selected=evaluator_source),
+                empty_state=AnalysisResultEmptyState(
+                    is_empty=True,
+                    reason=AnalysisResultEmptyReason.NO_COMPLETED_RUN,
+                ),
+            )
+
+        aggregation = await self._aggregate_for_source(
+            run=resolved.run,
+            evaluator_source=evaluator_source,
+        )
+        faculty_bundle = self._find_faculty_bundle(aggregation=aggregation, faculty_id=int(user.id))
+        if faculty_bundle is None:
+            return FacultyAISuggestionsReadinessResponse(
+                scope=scope,
+                period=period_meta,
+                selected_subject=selected_subject,
+                respondent_count=0,
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+            )
+
+        qualitative_rows = await self._load_qualitative_rows_for_scope(
+            run_id=resolved.run.id,
+            faculty_id=int(user.id),
+            evaluator_source=evaluator_source,
+        )
+        evidence_rows = self._prompt_evidence_rows(
+            qualitative_rows,
+            subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
+        )
+        respondent_count = await self._count_scope_responses(
+            run=resolved.run,
+            faculty_ids=[int(user.id)],
+            evaluator_source=evaluator_source,
+            subject_id=int(selected_subject.subject_id) if selected_subject is not None else None,
+        )
+        if not evidence_rows or respondent_count <= 0:
+            return FacultyAISuggestionsReadinessResponse(
+                scope=scope,
+                period=period_meta,
+                selected_subject=selected_subject,
+                respondent_count=max(respondent_count, 0),
+                filter_context_label=filter_context_label,
+                evaluator_source=self._build_evaluator_source_state(evaluator_source),
+                empty_state=self._empty_state_for_scope(evaluator_source=evaluator_source),
+            )
+
+        return FacultyAISuggestionsReadinessResponse(
+            scope=scope,
+            period=period_meta,
+            selected_subject=selected_subject,
+            respondent_count=respondent_count,
+            filter_context_label=filter_context_label,
+            evaluator_source=self._build_evaluator_source_state(evaluator_source),
+            empty_state=AnalysisResultEmptyState(is_empty=False, reason=None),
+        )
 
     async def _resolve_selected_subject(
         self,

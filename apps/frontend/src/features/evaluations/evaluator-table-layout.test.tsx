@@ -33,7 +33,7 @@ function expectAdminTableSurface(searchLabel: string) {
   expect(surface).not.toBeNull()
   expect(surface).toContainElement(table)
   expect(surface).not.toContainElement(searchField)
-  expect(within(surface as HTMLElement).getByText(/rows per page/i)).toBeInTheDocument()
+  expect(within(surface as HTMLElement).queryByText(/rows per page/i)).not.toBeInTheDocument()
 }
 
 describe('Evaluator table layout alignment', () => {

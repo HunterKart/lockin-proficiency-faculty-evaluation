@@ -14,25 +14,25 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.orm import Session
 
-revision: str = '0013_seed_student_25218181'
-down_revision: str = '0012_make_users_email_nullable'
+revision: str = "0013_seed_student_25218181"
+down_revision: str = "0012_make_users_email_nullable"
 branch_labels = None
 depends_on = None
 
 UNIVERSITY_ID: Final[int] = 1
-UNIVERSITY_ACRONYM: Final[str] = 'UCLM'
-UNIVERSITY_NAME: Final[str] = 'University of Cebu: Lapu-Lapu and Mandaue'
+UNIVERSITY_ACRONYM: Final[str] = "UCLM"
+UNIVERSITY_NAME: Final[str] = "University of Cebu: Lapu-Lapu and Mandaue"
 
-ROLE_NAME: Final[str] = 'student'
+ROLE_NAME: Final[str] = "student"
 
-USER_USERNAME: Final[str] = 'uclm-25218181'
-USER_SCHOOL_ID: Final[str] = '25218181'
-USER_FIRST_NAME: Final[str] = 'Jim Louise'
-USER_MIDDLE_NAME: Final[str] = 'Parro'
-USER_LAST_NAME: Final[str] = 'Branzuela'
-USER_STATUS: Final[str] = 'unverified'
+USER_USERNAME: Final[str] = "uclm-25218181"
+USER_SCHOOL_ID: Final[str] = "25218181"
+USER_FIRST_NAME: Final[str] = "Jim Louise"
+USER_MIDDLE_NAME: Final[str] = "Parro"
+USER_LAST_NAME: Final[str] = "Branzuela"
+USER_STATUS: Final[str] = "unverified"
 USER_PASSWORD_HASH: Final[str] = (
-    '$argon2id$v=19$m=65536,t=3,p=4$UxJdCAeGfkPPPff6D6wgfQ$PylVUj9MbJkuYftYY++8m9KJSNhIcmarwBX78ppPj9k'
+    "$argon2id$v=19$m=65536,t=3,p=4$UxJdCAeGfkPPPff6D6wgfQ$PylVUj9MbJkuYftYY++8m9KJSNhIcmarwBX78ppPj9k"
 )
 
 
@@ -41,10 +41,10 @@ def upgrade() -> None:
     session = Session(bind=bind)
     try:
         metadata = sa.MetaData()
-        users = sa.Table('users', metadata, autoload_with=bind)
-        user_roles = sa.Table('user_roles', metadata, autoload_with=bind)
-        roles = sa.Table('roles', metadata, autoload_with=bind)
-        universities = sa.Table('universities', metadata, autoload_with=bind)
+        users = sa.Table("users", metadata, autoload_with=bind)
+        user_roles = sa.Table("user_roles", metadata, autoload_with=bind)
+        roles = sa.Table("roles", metadata, autoload_with=bind)
+        universities = sa.Table("universities", metadata, autoload_with=bind)
 
         university_id = _locate_university_id(session, universities)
         role_id = _ensure_role(session, roles, ROLE_NAME)
@@ -61,9 +61,9 @@ def downgrade() -> None:
     session = Session(bind=bind)
     try:
         metadata = sa.MetaData()
-        users = sa.Table('users', metadata, autoload_with=bind)
-        user_roles = sa.Table('user_roles', metadata, autoload_with=bind)
-        roles = sa.Table('roles', metadata, autoload_with=bind)
+        users = sa.Table("users", metadata, autoload_with=bind)
+        user_roles = sa.Table("user_roles", metadata, autoload_with=bind)
+        roles = sa.Table("roles", metadata, autoload_with=bind)
 
         user_id = _find_user_id(session, users)
         if user_id is None:
@@ -103,8 +103,8 @@ def _locate_university_id(session: Session, universities: sa.Table) -> int:
     ).scalar_one_or_none()
     if fallback is None:
         raise RuntimeError(
-            'Unable to locate target university for seeded user. '
-            'Ensure the tenant exists before applying this migration.'
+            "Unable to locate target university for seeded user. "
+            "Ensure the tenant exists before applying this migration."
         )
     return int(fallback)
 
@@ -119,7 +119,7 @@ def _ensure_role(session: Session, roles: sa.Table, role_name: str) -> int:
     result = session.execute(roles.insert().values(name=role_name))
     inserted_id = result.inserted_primary_key[0]
     if inserted_id is None:
-        raise RuntimeError('Failed to insert role for seeded user.')
+        raise RuntimeError("Failed to insert role for seeded user.")
     return int(inserted_id)
 
 
@@ -143,42 +143,44 @@ def _upsert_user(session: Session, users: sa.Table, university_id: int) -> int:
         ).scalar_one_or_none()
         if school_collision is not None:
             raise RuntimeError(
-                'A conflicting user with the same school_id already exists for this university.'
+                "A conflicting user with the same school_id already exists for this university."
             )
         user_id = None
 
     values: dict[str, object] = {}
-    maybe_set(values, 'university_id', university_id)
-    maybe_set(values, 'school_id', USER_SCHOOL_ID)
-    maybe_set(values, 'first_name', USER_FIRST_NAME)
-    maybe_set(values, 'middle_name', USER_MIDDLE_NAME)
-    maybe_set(values, 'last_name', USER_LAST_NAME)
-    maybe_set(values, 'username', USER_USERNAME)
-    maybe_set(values, 'email', None)
-    maybe_set(values, 'password_hash', USER_PASSWORD_HASH)
-    maybe_set(values, 'status', USER_STATUS)
-    maybe_set(values, 'is_active', True)
-    maybe_set(values, 'is_superuser', False)
-    maybe_set(values, 'is_verified', False)
-    maybe_set(values, 'pin_hash', None)
-    maybe_set(values, 'token_version', 1)
-    maybe_set(values, 'bruteforce_locked_until', None)
-    maybe_set(values, 'program_id', None)
-    maybe_set(values, 'registration_code_id', None)
-    maybe_set(values, 'profile_image_path', None)
+    maybe_set(values, "university_id", university_id)
+    maybe_set(values, "school_id", USER_SCHOOL_ID)
+    maybe_set(values, "first_name", USER_FIRST_NAME)
+    maybe_set(values, "middle_name", USER_MIDDLE_NAME)
+    maybe_set(values, "last_name", USER_LAST_NAME)
+    maybe_set(values, "username", USER_USERNAME)
+    maybe_set(values, "email", None)
+    maybe_set(values, "password_hash", USER_PASSWORD_HASH)
+    maybe_set(values, "status", USER_STATUS)
+    maybe_set(values, "is_active", True)
+    maybe_set(values, "is_superuser", False)
+    maybe_set(values, "is_verified", False)
+    maybe_set(values, "pin_hash", None)
+    maybe_set(values, "token_version", 1)
+    maybe_set(values, "bruteforce_locked_until", None)
+    maybe_set(values, "program_id", None)
+    maybe_set(values, "registration_code_id", None)
+    maybe_set(values, "profile_image_path", None)
 
     if user_id is None:
         result = session.execute(users.insert().values(**values))
         inserted_pk = result.inserted_primary_key[0]
         if inserted_pk is None:
-            raise RuntimeError('Failed to insert seeded user.')
+            raise RuntimeError("Failed to insert seeded user.")
         return int(inserted_pk)
 
     session.execute(users.update().where(users.c.id == user_id).values(**values))
     return int(user_id)
 
 
-def _ensure_user_role(session: Session, user_roles: sa.Table, user_id: int, role_id: int) -> None:
+def _ensure_user_role(
+    session: Session, user_roles: sa.Table, user_id: int, role_id: int
+) -> None:
     link_exists = session.execute(
         sa.select(user_roles.c.user_id)
         .where(

@@ -17,6 +17,7 @@ from app.models.evaluations_analysis import (
     AnalysisRunStatus,
     AnalysisSource,
     EvaluationAnalysisKeyphrase,
+    EvaluationAnalysisQualitativeResponse,
     EvaluationAnalysisRun,
     EvaluationFacultyResult,
 )
@@ -217,30 +218,28 @@ async def test_analysis_pipeline_qa_runner_keeps_evaluator_pending_queues_clean(
 
 
 @pytest.mark.asyncio
-async def test_analysis_pipeline_qa_runner_requires_seeded_keyphrase_gemini_row_when_enabled(
+async def test_analysis_pipeline_qa_runner_keeps_primary_low_confidence_rows(
     db_session: AsyncSession,
     monkeypatch,
 ) -> None:
     await seed_analysis_pipeline_qa(db_session)
     await _stamp_alembic_head(db_session)
 
-    patched_settings = _analysis_test_settings(
-        analysis_pipeline_gemini_enabled=True,
-        gemini_api_key='test-key',
-    )
+    patched_settings = _analysis_test_settings()
     monkeypatch.setattr(lifecycle_jobs, 'settings', patched_settings)
     monkeypatch.setattr(analysis_jobs, 'settings', patched_settings)
-    patch_generic_keyphrase_service(monkeypatch, include_seeded_gemini_keyphrase=True)
+    patch_generic_keyphrase_service(monkeypatch)
 
     summary = await run_analysis_pipeline_qa(db_session, qa_settings=patched_settings)
 
     assert len(summary.periods) == 2
-    gemini_keyphrase_count = await db_session.scalar(
-        select(func.count(EvaluationAnalysisKeyphrase.id)).where(
-            EvaluationAnalysisKeyphrase.analysis_source == AnalysisSource.GEMINI
+    low_confidence_primary_count = await db_session.scalar(
+        select(func.count(EvaluationAnalysisQualitativeResponse.id)).where(
+            EvaluationAnalysisQualitativeResponse.analysis_source == AnalysisSource.PRIMARY,
+            EvaluationAnalysisQualitativeResponse.low_confidence.is_(True),
         )
     )
-    assert int(gemini_keyphrase_count or 0) >= 1
+    assert int(low_confidence_primary_count or 0) >= 1
 
 
 @pytest.mark.asyncio

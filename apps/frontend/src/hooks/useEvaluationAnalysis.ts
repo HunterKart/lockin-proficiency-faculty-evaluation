@@ -29,6 +29,7 @@ import {
   getUniversityAnalysisTemplateDetail,
   listAnalysisRuns,
   rerunAnalysisRun,
+  type AnalysisRecordListParams,
   type AnalysisRunStatus,
   type AnalysisResultDepartmentScope,
   type AnalysisResultEvaluatorSource,
@@ -53,50 +54,92 @@ type AnalysisRunListQueryParams = {
 type AnalysisResultQueryInput = {
   timeframeId?: number
   periodId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   evaluatorSource?: AnalysisResultEvaluatorSource
+}
+
+type AnalysisRecordsQueryInput = {
+  page?: number
+  pageSize?: number
+  search?: string
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
 }
 
 type DepartmentDashboardQueryInput = {
   periodId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   scope?: AnalysisResultDepartmentScope
 }
 
 type UniversityDashboardQueryInput = {
   periodId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   scope?: AnalysisResultUniversityScope
   departmentId?: number
 }
 
-type FacultyOverviewQueryInput = {
-  timeframeId: number
-}
+type FacultyOverviewQueryInput = Pick<
+  AnalysisResultQueryInput,
+  'timeframeId' | 'sourceKind' | 'schoolYearLabel' | 'semester' | 'assessmentPeriod'
+>
 
 type DepartmentOverviewQueryInput = {
-  timeframeId: number
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   scope?: AnalysisResultDepartmentScope
 }
 
 type UniversityOverviewQueryInput = {
-  timeframeId: number
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   scope?: AnalysisResultUniversityScope
   departmentId?: number
 }
 
 type FacultyTemplateDetailQueryInput = {
-  timeframeId: number
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   evaluatorSource?: AnalysisResultEvaluatorSource
   subjectId?: number
 }
 
 type DepartmentTemplateDetailQueryInput = {
-  timeframeId: number
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   scope?: AnalysisResultDepartmentScope
   evaluatorSource?: AnalysisResultEvaluatorSource
   subjectId?: number
 }
 
 type UniversityTemplateDetailQueryInput = {
-  timeframeId: number
+  timeframeId?: number
+  sourceKind?: 'live_period' | 'historical_archive'
+  schoolYearLabel?: string
+  semester?: string
+  assessmentPeriod?: 'midterm' | 'final'
   scope?: AnalysisResultUniversityScope
   departmentId?: number
   evaluatorSource?: AnalysisResultEvaluatorSource
@@ -106,7 +149,22 @@ function toAnalysisResultParams(params: AnalysisResultQueryInput = {}): Analysis
   return {
     timeframe_id: params.timeframeId,
     period_id: params.periodId,
+    source_kind: params.sourceKind,
+    school_year_label: params.schoolYearLabel,
+    semester: params.semester,
+    assessment_period: params.assessmentPeriod,
     evaluator_source: params.evaluatorSource,
+  }
+}
+
+function toAnalysisRecordParams(params: AnalysisRecordsQueryInput = {}): AnalysisRecordListParams {
+  return {
+    page: params.page,
+    page_size: params.pageSize,
+    search: params.search,
+    school_year_label: params.schoolYearLabel,
+    semester: params.semester,
+    assessment_period: params.assessmentPeriod,
   }
 }
 
@@ -144,21 +202,22 @@ export const facultyAnalysisDetailQueryOptions = (params: AnalysisResultQueryInp
     queryFn: () => getFacultyAnalysisDetail(toAnalysisResultParams(params)),
   })
 
-export const facultyAnalysisRecordsQueryOptions = () =>
+export const facultyAnalysisRecordsQueryOptions = (params: AnalysisRecordsQueryInput = {}) =>
   queryOptions({
-    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'records'] as const,
-    queryFn: () => getFacultyAnalysisRecords(),
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'records', params] as const,
+    queryFn: () => getFacultyAnalysisRecords(toAnalysisRecordParams(params)),
+    placeholderData: keepPreviousData,
   })
 
 export const facultyAnalysisDashboardQueryOptions = (
-  params: Pick<AnalysisResultQueryInput, 'periodId'> = {},
+  params: Pick<
+    AnalysisResultQueryInput,
+    'periodId' | 'sourceKind' | 'schoolYearLabel' | 'semester' | 'assessmentPeriod'
+  > = {},
 ) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'dashboard', params] as const,
-    queryFn: () =>
-      getFacultyAnalysisDashboard({
-        period_id: params.periodId,
-      }),
+    queryFn: () => getFacultyAnalysisDashboard(toAnalysisResultParams(params)),
     placeholderData: keepPreviousData,
   })
 
@@ -174,10 +233,11 @@ export const departmentAnalysisDetailQueryOptions = (params: AnalysisResultQuery
     queryFn: () => getDepartmentAnalysisDetail(toAnalysisResultParams(params)),
   })
 
-export const departmentAnalysisRecordsQueryOptions = () =>
+export const departmentAnalysisRecordsQueryOptions = (params: AnalysisRecordsQueryInput = {}) =>
   queryOptions({
-    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'records'] as const,
-    queryFn: () => getDepartmentAnalysisRecords(),
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'records', params] as const,
+    queryFn: () => getDepartmentAnalysisRecords(toAnalysisRecordParams(params)),
+    placeholderData: keepPreviousData,
   })
 
 export const departmentAnalysisDashboardQueryOptions = (
@@ -188,6 +248,10 @@ export const departmentAnalysisDashboardQueryOptions = (
     queryFn: () =>
       getDepartmentAnalysisDashboard({
         period_id: params.periodId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         scope: params.scope,
       }),
     placeholderData: keepPreviousData,
@@ -205,10 +269,11 @@ export const universityAnalysisDetailQueryOptions = (params: AnalysisResultQuery
     queryFn: () => getUniversityAnalysisDetail(toAnalysisResultParams(params)),
   })
 
-export const universityAnalysisRecordsQueryOptions = () =>
+export const universityAnalysisRecordsQueryOptions = (params: AnalysisRecordsQueryInput = {}) =>
   queryOptions({
-    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'records'] as const,
-    queryFn: () => getUniversityAnalysisRecords(),
+    queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'records', params] as const,
+    queryFn: () => getUniversityAnalysisRecords(toAnalysisRecordParams(params)),
+    placeholderData: keepPreviousData,
   })
 
 export const universityAnalysisDashboardQueryOptions = (
@@ -219,6 +284,10 @@ export const universityAnalysisDashboardQueryOptions = (
     queryFn: () =>
       getUniversityAnalysisDashboard({
         period_id: params.periodId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         scope: params.scope,
         department_id: params.departmentId,
       }),
@@ -231,6 +300,10 @@ export const facultyAnalysisOverviewQueryOptions = (params: FacultyOverviewQuery
     queryFn: () =>
       getFacultyAnalysisOverview({
         timeframe_id: params.timeframeId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
       }),
     placeholderData: keepPreviousData,
   })
@@ -241,6 +314,10 @@ export const departmentAnalysisOverviewQueryOptions = (params: DepartmentOvervie
     queryFn: () =>
       getDepartmentAnalysisOverview({
         timeframe_id: params.timeframeId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         scope: params.scope,
       }),
     placeholderData: keepPreviousData,
@@ -252,6 +329,10 @@ export const universityAnalysisOverviewQueryOptions = (params: UniversityOvervie
     queryFn: () =>
       getUniversityAnalysisOverview({
         timeframe_id: params.timeframeId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         scope: params.scope,
         department_id: params.departmentId,
       }),
@@ -266,6 +347,10 @@ export const facultyAnalysisTemplateDetailQueryOptions = (
     queryFn: () =>
       getFacultyAnalysisTemplateDetail({
         timeframe_id: params.timeframeId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         evaluator_source: params.evaluatorSource,
         subject_id: params.subjectId,
       }),
@@ -280,6 +365,10 @@ export const departmentAnalysisTemplateDetailQueryOptions = (
     queryFn: () =>
       getDepartmentAnalysisTemplateDetail({
         timeframe_id: params.timeframeId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         scope: params.scope,
         evaluator_source: params.evaluatorSource,
         subject_id: params.subjectId,
@@ -295,6 +384,10 @@ export const universityAnalysisTemplateDetailQueryOptions = (
     queryFn: () =>
       getUniversityAnalysisTemplateDetail({
         timeframe_id: params.timeframeId,
+        source_kind: params.sourceKind,
+        school_year_label: params.schoolYearLabel,
+        semester: params.semester,
+        assessment_period: params.assessmentPeriod,
         scope: params.scope,
         department_id: params.departmentId,
         evaluator_source: params.evaluatorSource,
@@ -321,8 +414,8 @@ export function useFacultyAnalysisDetail(params: AnalysisResultQueryInput = {}) 
   return useQuery(facultyAnalysisDetailQueryOptions(params))
 }
 
-export function useFacultyAnalysisRecords() {
-  return useQuery(facultyAnalysisRecordsQueryOptions())
+export function useFacultyAnalysisRecords(params: AnalysisRecordsQueryInput = {}) {
+  return useQuery(facultyAnalysisRecordsQueryOptions(params))
 }
 
 export function useFacultyAnalysisDashboard(
@@ -339,8 +432,8 @@ export function useDepartmentAnalysisDetail(params: AnalysisResultQueryInput = {
   return useQuery(departmentAnalysisDetailQueryOptions(params))
 }
 
-export function useDepartmentAnalysisRecords() {
-  return useQuery(departmentAnalysisRecordsQueryOptions())
+export function useDepartmentAnalysisRecords(params: AnalysisRecordsQueryInput = {}) {
+  return useQuery(departmentAnalysisRecordsQueryOptions(params))
 }
 
 export function useDepartmentAnalysisDashboard(params: DepartmentDashboardQueryInput = {}) {
@@ -355,8 +448,8 @@ export function useUniversityAnalysisDetail(params: AnalysisResultQueryInput = {
   return useQuery(universityAnalysisDetailQueryOptions(params))
 }
 
-export function useUniversityAnalysisRecords() {
-  return useQuery(universityAnalysisRecordsQueryOptions())
+export function useUniversityAnalysisRecords(params: AnalysisRecordsQueryInput = {}) {
+  return useQuery(universityAnalysisRecordsQueryOptions(params))
 }
 
 export function useUniversityAnalysisDashboard(params: UniversityDashboardQueryInput = {}) {

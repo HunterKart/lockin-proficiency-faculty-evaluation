@@ -45,7 +45,11 @@ def _load_migration_module(path: Path, module_name: str):
 
 def _create_analysis_foundation_prerequisites(engine: sa.Engine) -> None:
     metadata = sa.MetaData()
-    sa.Table('evaluation_periods', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
+    sa.Table(
+        'evaluation_periods',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
     sa.Table(
         'evaluation_submissions',
         metadata,
@@ -56,8 +60,16 @@ def _create_analysis_foundation_prerequisites(engine: sa.Engine) -> None:
         metadata,
         sa.Column('id', sa.BigInteger(), primary_key=True),
     )
-    sa.Table('template_questions', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
-    sa.Table('template_criteria', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
+    sa.Table(
+        'template_questions',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
+    sa.Table(
+        'template_criteria',
+        metadata,
+        sa.Column('id', sa.BigInteger(), primary_key=True),
+    )
     sa.Table('departments', metadata, sa.Column('id', sa.BigInteger(), primary_key=True))
     metadata.create_all(bind=engine)
 
@@ -68,7 +80,9 @@ def _check_constraint_sqls(inspector: sa.Inspector, table_name: str) -> list[str
     ]
 
 
-def test_evaluation_analysis_migration_creates_expected_tables_and_constraints(tmp_path) -> None:
+def test_evaluation_analysis_migration_creates_expected_tables_and_constraints(
+    tmp_path,
+) -> None:
     db_url = f'sqlite:///{tmp_path / "analysis_migration.db"}'
     engine = sa.create_engine(db_url)
     foundation_migration = _load_migration_module(
@@ -137,9 +151,7 @@ def test_evaluation_analysis_migration_creates_expected_tables_and_constraints(t
     assert any('department_head' in sql for sql in criterion_constraint_sqls)
 
     response_constraint_sqls = _check_constraint_sqls(inspector, 'evaluation_analysis_responses')
-    assert any(
-        'primary_fallback' in sql and 'low_confidence' in sql for sql in response_constraint_sqls
-    )
+    assert any("'primary'" in sql and 'low_confidence' in sql for sql in response_constraint_sqls)
 
     keyphrase_constraint_sqls = _check_constraint_sqls(inspector, 'evaluation_analysis_keyphrases')
     assert any(

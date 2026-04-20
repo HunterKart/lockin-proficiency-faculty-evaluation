@@ -16,6 +16,7 @@ def import_all_models() -> None:
     import app.models.contact_inquiry  # noqa: F401
     import app.models.department  # noqa: F401
     import app.models.document  # noqa: F401
+    import app.models.enrollment_listing  # noqa: F401
     import app.models.evaluations  # noqa: F401
     import app.models.evaluations_ai_suggestions  # noqa: F401
     import app.models.evaluations_analysis  # noqa: F401
@@ -27,6 +28,7 @@ def import_all_models() -> None:
     import app.models.role  # noqa: F401
     import app.models.signup_email_otp  # noqa: F401
     import app.models.university  # noqa: F401
+    import app.models.university_setup_import  # noqa: F401
     import app.models.user  # noqa: F401
     import app.models.user_preferences  # noqa: F401
     import app.models.user_role  # noqa: F401

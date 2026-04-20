@@ -62,7 +62,8 @@ class AssignmentUsageService(BaseEvaluationService):
         stmt = (
             select(EvaluationPeriod)
             .join(
-                EvaluationPeriodTemplate, EvaluationPeriodTemplate.period_id == EvaluationPeriod.id
+                EvaluationPeriodTemplate,
+                EvaluationPeriodTemplate.period_id == EvaluationPeriod.id,
             )
             .options(
                 selectinload(EvaluationPeriod.term).selectinload(SchoolTerm.school_year),

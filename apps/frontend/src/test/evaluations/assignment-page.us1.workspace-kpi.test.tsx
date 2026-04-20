@@ -21,7 +21,7 @@ import {
 describe('AssignmentPage US1 - workspace and KPI behavior', { timeout: 90000 }, () => {
   setupAssignmentPageSuite()
 
-  it('renders lifecycle KPI cards from summary data and applies status filtering on click', async () => {
+  it('renders lifecycle KPI cards from summary data and applies status filtering on click with canonical search state', async () => {
     mockUniversityAdminSession()
 
     const periods = [
@@ -223,7 +223,7 @@ describe('AssignmentPage US1 - workspace and KPI behavior', { timeout: 90000 }, 
     const search = getSearchFromHref(router.state.location.href)
     expect(search.assignmentStatus).toBe('active')
     expect(search.assignmentRole).toBe('student')
-    expect(search.assignmentPage).toBe('1')
+    expect(search.assignmentPage).toBeUndefined()
   })
 
   it('persists hide and show KPI preference through admin_group_state', async () => {

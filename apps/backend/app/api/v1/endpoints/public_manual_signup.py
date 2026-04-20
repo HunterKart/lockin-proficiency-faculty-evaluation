@@ -71,7 +71,11 @@ def _handle_error(request: Request, exc: ManualSignupError) -> JSONResponse:
     logger.info(
         'manual_signup.error %s',
         exc.code,
-        extra={'code': exc.code, 'status_code': exc.status_code, 'request_id': request_id},
+        extra={
+            'code': exc.code,
+            'status_code': exc.status_code,
+            'request_id': request_id,
+        },
     )
     return error_response(
         status_code=exc.status_code,
@@ -221,7 +225,10 @@ async def confirm_details(
     )
 
 
-@router.post('/create-account', summary='Create the account and start email verification (Step 3)')
+@router.post(
+    '/create-account',
+    summary='Create the account and start email verification (Step 3)',
+)
 @limiter.limit(settings.manual_signup_create_account_rate_limit)
 async def create_account(
     request: Request,

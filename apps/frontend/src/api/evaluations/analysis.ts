@@ -21,6 +21,8 @@ export type AnalysisResultEmptyReason =
   | 'no_completed_run'
   | 'no_scope_results'
   | 'no_results_for_filter'
+export type AnalysisResultSelectionKind = 'single_run' | 'rollup'
+export type AnalysisResultRollupNoticeCode = 'completed_only' | 'detail_unavailable'
 export type AnalysisResultDepartmentScope = 'department' | 'self'
 export type AnalysisResultUniversityScope = 'university' | 'department'
 
@@ -70,21 +72,23 @@ export type AnalysisRunBatchSummary = {
   failed: number
 }
 
-export type AnalysisRunFallbackSummary = {
-  response_gemini_count: number
-  response_primary_fallback_count: number
-  keyphrase_gemini_count: number
-  keyphrase_primary_fallback_count: number
-  total_fallback_count: number
+export type AnalysisRunIssue = {
+  severity: 'low' | 'medium' | 'high' | string
+  title: string
+  summary: string
+  recommended_action: string
+  affected_batch?: number | null
+  technical_code?: string | null
+  technical_details?: Record<string, unknown> | null
 }
 
 export type AnalysisRunDetail = AnalysisRunListItem & {
   no_responses: boolean
   has_incomplete_results_warning: boolean
   batch_summary: AnalysisRunBatchSummary
-  fallback_summary: AnalysisRunFallbackSummary
   error_count: number
   error_summary: Array<Record<string, unknown>>
+  issues: AnalysisRunIssue[]
 }
 
 export type AnalysisRunActionResponse = {
@@ -100,6 +104,12 @@ export type AnalysisResultPeriodMetadata = {
   semester: string | null
   assessment_period: string | null
   run_status: AnalysisRunStatus | null
+  source_kind: 'live_period' | 'historical_archive' | null
+  selection_kind: AnalysisResultSelectionKind
+  matched_run_count: number
+  detail_available: boolean
+  rollup_notice_code: AnalysisResultRollupNoticeCode | null
+  rollup_notice_message: string | null
 }
 
 export type AnalysisResultPeriodRecordMetadata = AnalysisResultPeriodMetadata & {
@@ -159,7 +169,7 @@ export type FacultyQualitativeResponseItem = {
   evaluator_role: 'student' | 'department_head'
   sentiment_label: AnalysisSentimentLabel | null
   qualitative_score: number | null
-  analysis_source: 'primary' | 'gemini' | 'primary_fallback'
+  analysis_source: 'primary'
   low_confidence: boolean
   truncated: boolean
   skipped: boolean
@@ -343,21 +353,40 @@ export type UniversityRecordItem = {
   overall_score: number | null
 }
 
+export type AnalysisRecordPagination = {
+  page: number
+  page_size: number
+  total_items: number
+  total_pages: number
+}
+
+export type AnalysisRecordFilterOptions = {
+  school_year_labels: string[]
+  semesters: string[]
+  assessment_periods: Array<'midterm' | 'final'>
+}
+
 export type FacultyRecordsResponse = {
   scope: FacultyScopeMetadata
   empty_state: AnalysisResultEmptyState
+  filters: AnalysisRecordFilterOptions
+  pagination: AnalysisRecordPagination
   records: FacultyRecordItem[]
 }
 
 export type DepartmentRecordsResponse = {
   scope: DepartmentScopeMetadata
   empty_state: AnalysisResultEmptyState
+  filters: AnalysisRecordFilterOptions
+  pagination: AnalysisRecordPagination
   records: DepartmentRecordItem[]
 }
 
 export type UniversityRecordsResponse = {
   scope: UniversityScopeMetadata
   empty_state: AnalysisResultEmptyState
+  filters: AnalysisRecordFilterOptions
+  pagination: AnalysisRecordPagination
   records: UniversityRecordItem[]
 }
 
@@ -423,7 +452,7 @@ export type AnalysisTextResponseItem = {
   text: string
   sentiment_label: AnalysisSentimentLabel | null
   qualitative_score: number | null
-  analysis_source: 'primary' | 'gemini' | 'primary_fallback'
+  analysis_source: 'primary'
   low_confidence: boolean
   truncated: boolean
   skipped: boolean
@@ -498,7 +527,24 @@ export type AnalysisTemplateOpenEndedQuestion = {
   template_question_id: number | null
   prompt: string
   average_qualitative_score: number | null
-  responses: AnalysisTextResponseItem[]
+  response_count: number
+  sentiment_counts: AnalysisSentimentCountSummary
+  responses?: AnalysisTextResponseItem[]
+}
+
+export type AnalysisSentimentCountSummary = {
+  positive: number
+  neutral: number
+  negative: number
+}
+
+export type AnalysisOpenEndedResponseItem = AnalysisTextResponseItem & {
+  section_label: string
+}
+
+export type AnalysisOpenEndedResponsesPage = {
+  items: AnalysisOpenEndedResponseItem[]
+  pagination: AnalysisRecordPagination
 }
 
 export type AnalysisTemplateCriterionMetric = {
@@ -577,53 +623,155 @@ export type AnalysisRunListParams = {
 export type AnalysisResultParams = {
   timeframe_id?: number
   period_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
+export type AnalysisRecordListParams = {
+  page?: number
+  page_size?: number
+  search?: string
+  school_year_label?: string
+  semester?: string
+  assessment_period?: 'midterm' | 'final'
+}
+
 export type FacultyOverviewParams = {
-  timeframe_id: number
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
 }
 
 export type DepartmentOverviewParams = {
-  timeframe_id: number
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   scope?: AnalysisResultDepartmentScope
 }
 
 export type UniversityOverviewParams = {
-  timeframe_id: number
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   scope?: AnalysisResultUniversityScope
   department_id?: number
 }
 
 export type FacultyTemplateDetailParams = {
-  timeframe_id: number
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   evaluator_source?: AnalysisResultEvaluatorSource
   subject_id?: number
 }
 
 export type DepartmentTemplateDetailParams = {
-  timeframe_id: number
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   scope?: AnalysisResultDepartmentScope
   evaluator_source?: AnalysisResultEvaluatorSource
   subject_id?: number
 }
 
 export type UniversityTemplateDetailParams = {
-  timeframe_id: number
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   scope?: AnalysisResultUniversityScope
   department_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
 
+export type FacultyOpenEndedResponsesParams = {
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
+  evaluator_source?: AnalysisResultEvaluatorSource
+  subject_id?: number
+  template_question_id?: number
+  sentiment?: AnalysisSentimentLabel
+  page?: number
+  page_size?: number
+}
+
+export type DepartmentOpenEndedResponsesParams = {
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
+  scope?: AnalysisResultDepartmentScope
+  evaluator_source?: AnalysisResultEvaluatorSource
+  subject_id?: number
+  template_question_id?: number
+  sentiment?: AnalysisSentimentLabel
+  page?: number
+  page_size?: number
+}
+
+export type UniversityOpenEndedResponsesParams = {
+  timeframe_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
+  scope?: AnalysisResultUniversityScope
+  department_id?: number
+  evaluator_source?: AnalysisResultEvaluatorSource
+  template_question_id?: number
+  sentiment?: AnalysisSentimentLabel
+  page?: number
+  page_size?: number
+}
+
 export type DepartmentDashboardParams = {
   period_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   scope?: AnalysisResultDepartmentScope
 }
 
 export type UniversityDashboardParams = {
   period_id?: number
+  source_kind?: 'live_period' | 'historical_archive'
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   scope?: AnalysisResultUniversityScope
   department_id?: number
+}
+
+function withExtraParams(
+  params: AnalysisResultParams,
+  extra: Record<string, string | undefined>,
+): Record<string, string> {
+  const query = buildResultParams(params)
+  for (const [key, value] of Object.entries(extra)) {
+    if (typeof value === 'string' && value.length > 0) {
+      query[key] = value
+    }
+  }
+  return query
 }
 
 function buildResultParams(params: AnalysisResultParams = {}): Record<string, string> {
@@ -635,6 +783,22 @@ function buildResultParams(params: AnalysisResultParams = {}): Record<string, st
 
   if (typeof params.period_id === 'number') {
     query.period_id = String(params.period_id)
+  }
+
+  if (params.source_kind) {
+    query.source_kind = params.source_kind
+  }
+
+  if (params.school_year_label) {
+    query.school_year_label = params.school_year_label
+  }
+
+  if (params.semester) {
+    query.semester = params.semester
+  }
+
+  if (params.assessment_period) {
+    query.assessment_period = params.assessment_period
   }
 
   if (params.evaluator_source) {
@@ -778,29 +942,41 @@ export async function getUniversityAnalysisDetail(
   return response.data
 }
 
-export async function getFacultyAnalysisRecords(): Promise<FacultyRecordsResponse> {
+export async function getFacultyAnalysisRecords(
+  params: AnalysisRecordListParams = {},
+): Promise<FacultyRecordsResponse> {
   const response = await apiClient.get<FacultyRecordsResponse>(
     '/api/v1/evaluations/analysis/results/faculty/records',
+    { params },
   )
   return response.data
 }
 
-export async function getDepartmentAnalysisRecords(): Promise<DepartmentRecordsResponse> {
+export async function getDepartmentAnalysisRecords(
+  params: AnalysisRecordListParams = {},
+): Promise<DepartmentRecordsResponse> {
   const response = await apiClient.get<DepartmentRecordsResponse>(
     '/api/v1/evaluations/analysis/results/department/records',
+    { params },
   )
   return response.data
 }
 
-export async function getUniversityAnalysisRecords(): Promise<UniversityRecordsResponse> {
+export async function getUniversityAnalysisRecords(
+  params: AnalysisRecordListParams = {},
+): Promise<UniversityRecordsResponse> {
   const response = await apiClient.get<UniversityRecordsResponse>(
     '/api/v1/evaluations/analysis/results/university/records',
+    { params },
   )
   return response.data
 }
 
 export async function getFacultyAnalysisDashboard(
-  params: Pick<AnalysisResultParams, 'period_id'> = {},
+  params: Pick<
+    AnalysisResultParams,
+    'period_id' | 'source_kind' | 'school_year_label' | 'semester' | 'assessment_period'
+  > = {},
 ): Promise<FacultyDashboardResponse> {
   const response = await apiClient.get<FacultyDashboardResponse>(
     '/api/v1/evaluations/analysis/results/faculty/dashboard',
@@ -817,7 +993,7 @@ export async function getFacultyAnalysisOverview(
   const response = await apiClient.get<FacultyOverviewResponse>(
     '/api/v1/evaluations/analysis/results/faculty/overview',
     {
-      params,
+      params: buildResultParams(params),
     },
   )
   return response.data
@@ -829,7 +1005,9 @@ export async function getDepartmentAnalysisOverview(
   const response = await apiClient.get<DepartmentOverviewResponse>(
     '/api/v1/evaluations/analysis/results/department/overview',
     {
-      params,
+      params: withExtraParams(params, {
+        scope: params.scope,
+      }),
     },
   )
   return response.data
@@ -841,7 +1019,11 @@ export async function getUniversityAnalysisOverview(
   const response = await apiClient.get<UniversityOverviewResponse>(
     '/api/v1/evaluations/analysis/results/university/overview',
     {
-      params,
+      params: withExtraParams(params, {
+        scope: params.scope,
+        department_id:
+          typeof params.department_id === 'number' ? String(params.department_id) : undefined,
+      }),
     },
   )
   return response.data
@@ -853,7 +1035,32 @@ export async function getFacultyAnalysisTemplateDetail(
   const response = await apiClient.get<FacultyTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/faculty/template-detail',
     {
-      params,
+      params: withExtraParams(params, {
+        evaluator_source: params.evaluator_source,
+        subject_id: typeof params.subject_id === 'number' ? String(params.subject_id) : undefined,
+      }),
+    },
+  )
+  return response.data
+}
+
+export async function getFacultyAnalysisOpenEndedResponses(
+  params: FacultyOpenEndedResponsesParams,
+): Promise<AnalysisOpenEndedResponsesPage> {
+  const response = await apiClient.get<AnalysisOpenEndedResponsesPage>(
+    '/api/v1/evaluations/analysis/results/faculty/open-ended-responses',
+    {
+      params: withExtraParams(params, {
+        evaluator_source: params.evaluator_source,
+        subject_id: typeof params.subject_id === 'number' ? String(params.subject_id) : undefined,
+        template_question_id:
+          typeof params.template_question_id === 'number'
+            ? String(params.template_question_id)
+            : undefined,
+        sentiment: params.sentiment,
+        page: typeof params.page === 'number' ? String(params.page) : undefined,
+        page_size: typeof params.page_size === 'number' ? String(params.page_size) : undefined,
+      }),
     },
   )
   return response.data
@@ -865,7 +1072,34 @@ export async function getDepartmentAnalysisTemplateDetail(
   const response = await apiClient.get<DepartmentTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/department/template-detail',
     {
-      params,
+      params: withExtraParams(params, {
+        scope: params.scope,
+        evaluator_source: params.evaluator_source,
+        subject_id: typeof params.subject_id === 'number' ? String(params.subject_id) : undefined,
+      }),
+    },
+  )
+  return response.data
+}
+
+export async function getDepartmentAnalysisOpenEndedResponses(
+  params: DepartmentOpenEndedResponsesParams,
+): Promise<AnalysisOpenEndedResponsesPage> {
+  const response = await apiClient.get<AnalysisOpenEndedResponsesPage>(
+    '/api/v1/evaluations/analysis/results/department/open-ended-responses',
+    {
+      params: withExtraParams(params, {
+        scope: params.scope,
+        evaluator_source: params.evaluator_source,
+        subject_id: typeof params.subject_id === 'number' ? String(params.subject_id) : undefined,
+        template_question_id:
+          typeof params.template_question_id === 'number'
+            ? String(params.template_question_id)
+            : undefined,
+        sentiment: params.sentiment,
+        page: typeof params.page === 'number' ? String(params.page) : undefined,
+        page_size: typeof params.page_size === 'number' ? String(params.page_size) : undefined,
+      }),
     },
   )
   return response.data
@@ -877,7 +1111,36 @@ export async function getUniversityAnalysisTemplateDetail(
   const response = await apiClient.get<UniversityTemplateDetailResponse>(
     '/api/v1/evaluations/analysis/results/university/template-detail',
     {
-      params,
+      params: withExtraParams(params, {
+        scope: params.scope,
+        department_id:
+          typeof params.department_id === 'number' ? String(params.department_id) : undefined,
+        evaluator_source: params.evaluator_source,
+      }),
+    },
+  )
+  return response.data
+}
+
+export async function getUniversityAnalysisOpenEndedResponses(
+  params: UniversityOpenEndedResponsesParams,
+): Promise<AnalysisOpenEndedResponsesPage> {
+  const response = await apiClient.get<AnalysisOpenEndedResponsesPage>(
+    '/api/v1/evaluations/analysis/results/university/open-ended-responses',
+    {
+      params: withExtraParams(params, {
+        scope: params.scope,
+        department_id:
+          typeof params.department_id === 'number' ? String(params.department_id) : undefined,
+        evaluator_source: params.evaluator_source,
+        template_question_id:
+          typeof params.template_question_id === 'number'
+            ? String(params.template_question_id)
+            : undefined,
+        sentiment: params.sentiment,
+        page: typeof params.page === 'number' ? String(params.page) : undefined,
+        page_size: typeof params.page_size === 'number' ? String(params.page_size) : undefined,
+      }),
     },
   )
   return response.data
@@ -889,7 +1152,9 @@ export async function getDepartmentAnalysisDashboard(
   const response = await apiClient.get<DepartmentDashboardResponse>(
     '/api/v1/evaluations/analysis/results/department/dashboard',
     {
-      params,
+      params: withExtraParams(params, {
+        scope: params.scope,
+      }),
     },
   )
   return response.data
@@ -901,7 +1166,11 @@ export async function getUniversityAnalysisDashboard(
   const response = await apiClient.get<UniversityDashboardResponse>(
     '/api/v1/evaluations/analysis/results/university/dashboard',
     {
-      params,
+      params: withExtraParams(params, {
+        scope: params.scope,
+        department_id:
+          typeof params.department_id === 'number' ? String(params.department_id) : undefined,
+      }),
     },
   )
   return response.data

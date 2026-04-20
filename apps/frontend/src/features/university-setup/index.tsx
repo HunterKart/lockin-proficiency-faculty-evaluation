@@ -5,9 +5,11 @@ import EnrollmentsPage from '@/features/university-setup/pages/EnrollmentsPage'
 import HistoricalDataPage from '@/features/university-setup/pages/HistoricalDataPage'
 import SubjectOfferingsPage from '@/features/university-setup/pages/SubjectOfferingsPage'
 import SubjectsPage from '@/features/university-setup/pages/SubjectsPage'
+import UniversitySetupOverviewPage from '@/features/university-setup/pages/UniversitySetupOverviewPage'
 import UsersPage from '@/features/university-setup/pages/UsersPage'
 
 type UniversitySetupViewId =
+  | 'university_setup_overview'
   | 'university_setup_departments_programs'
   | 'university_setup_users'
   | 'university_setup_subjects'
@@ -21,6 +23,11 @@ type UniversitySetupViewConfig = {
 }
 
 const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetupViewConfig> = {
+  university_setup_overview: {
+    title: 'Overview',
+    description:
+      'Track in-progress and completed University Setup imports without keeping the import modal open.',
+  },
   university_setup_departments_programs: {
     title: 'Departments & Programs',
     description:
@@ -44,12 +51,12 @@ const universitySetupViewRegistry: Record<UniversitySetupViewId, UniversitySetup
   university_setup_enrollments: {
     title: 'Enrollments',
     description:
-      'Manage imported enrollment datasets that connect students to enrolled subjects for each academic term.',
+      'Manage live enrollment records and import history that connect students to subject offerings for each academic term.',
   },
   university_setup_historical_data: {
     title: 'Historical Evaluations',
     description:
-      'Store and review imported historical evaluation files together with their mapped evaluation form templates.',
+      'Store and review student, department head, and shared-template historical evaluation archives.',
   },
 }
 
@@ -58,6 +65,9 @@ export function hasUniversitySetupView(view: string): view is UniversitySetupVie
 }
 
 export function renderUniversitySetupView(view: UniversitySetupViewId): JSX.Element {
+  if (view === 'university_setup_overview') {
+    return <UniversitySetupOverviewPage />
+  }
   if (view === 'university_setup_departments_programs') {
     return <DepartmentsProgramsPage />
   }

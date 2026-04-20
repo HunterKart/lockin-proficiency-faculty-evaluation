@@ -316,7 +316,8 @@ def test_example_docx_has_human_metadata_and_styles() -> None:
         assert space_after == pytest.approx(0)
 
     title_paragraph = next(
-        (para for para in document.paragraphs if para.style and para.style.name == 'Title'), None
+        (para for para in document.paragraphs if para.style and para.style.name == 'Title'),
+        None,
     )
     assert title_paragraph is not None
     pPr = title_paragraph._p.get_or_add_pPr()  # type: ignore[attr-defined]

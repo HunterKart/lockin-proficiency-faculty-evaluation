@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, String, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -48,9 +48,16 @@ class Department(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    archived_by_user_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey('users.id', ondelete='SET NULL'),
+        nullable=True,
+    )
 
     university: Mapped[University] = relationship(back_populates='departments')
     major_department: Mapped[MajorDepartment] = relationship(back_populates='departments')
+    archived_by_user: Mapped[User | None] = relationship(foreign_keys=[archived_by_user_id])
     programs: Mapped[list[Program]] = relationship(
         back_populates='department',
         cascade='all, delete-orphan',
