@@ -32,6 +32,7 @@ RUN pip install --no-cache-dir --default-timeout=1200 --retries 5 pip==25.0.1 pi
 ARG REQUIREMENTS_FILE=requirements.txt
 COPY ${REQUIREMENTS_FILE} ./requirements.txt
 RUN pip install --no-cache-dir --default-timeout=1200 --retries 5 -r requirements.txt
+RUN python -c "import redis, rq"
 
 COPY . .
 RUN mkdir -p "${HF_HOME}" "${HUGGINGFACE_HUB_CACHE}"
