@@ -35,7 +35,7 @@ from app.models.historical_evaluations import (
     HistoricalEvaluationRecord,
 )
 from app.models.user import User
-from app.services.evaluations.analysis_keyphrases import is_domain_generic_keyphrase
+from app.services.evaluations.analysis_keyphrases import is_low_signal_keyphrase
 from app.services.evaluations.base import BaseEvaluationService
 from app.services.evaluations.historical_analysis_support import (
     criterion_weight_map,
@@ -1156,7 +1156,7 @@ class EvaluationAnalysisAggregationService(BaseEvaluationService):
             for keyphrase in row.keyphrases:
                 if keyphrase.normalized_keyphrase:
                     normalized_keyphrase = str(keyphrase.normalized_keyphrase)
-                    if is_domain_generic_keyphrase(normalized_keyphrase):
+                    if is_low_signal_keyphrase(normalized_keyphrase):
                         continue
                     grouped[normalized_keyphrase].append(keyphrase)
 

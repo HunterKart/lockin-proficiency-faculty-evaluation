@@ -57,6 +57,7 @@ from app.schemas.evaluations.analysis_results import (
     AnalysisResultEvaluatorSourceState,
     AnalysisSubjectOption,
 )
+from app.services.evaluations.analysis_keyphrases import is_low_signal_keyphrase
 from app.services.evaluations.analysis_results import EvaluationAnalysisResultsService
 from app.services.evaluations.gemini_pool import (
     GEMINI_POOL_AI_SUGGESTIONS,
@@ -562,6 +563,9 @@ class _BaseAISuggestionsService(EvaluationAnalysisResultsService):
                         keyphrase.normalized_keyphrase or keyphrase.keyphrase_text
                         for keyphrase in row.keyphrases
                         if (keyphrase.normalized_keyphrase or keyphrase.keyphrase_text).strip()
+                        and not is_low_signal_keyphrase(
+                            keyphrase.normalized_keyphrase or keyphrase.keyphrase_text
+                        )
                     ],
                 )
             )

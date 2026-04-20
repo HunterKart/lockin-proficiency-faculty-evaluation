@@ -22,6 +22,36 @@ _DOMAIN_GENERIC_KEYPHRASES = frozenset(
         'teacher',
     }
 )
+_LOW_SIGNAL_KEYPHRASES = frozenset(
+    {
+        'activity',
+        'activities',
+        'comment',
+        'comments',
+        'day',
+        'days',
+        'lot',
+        'lots',
+        'maam',
+        'madam',
+        'mam',
+        'miss',
+        'mister',
+        'mrs',
+        'ms',
+        'period',
+        'prof',
+        'professor',
+        'semester',
+        'sir',
+        'thing',
+        'things',
+        'time',
+        'times',
+        'way',
+        'ways',
+    }
+)
 _DOMAIN_GENERIC_START_TOKENS = frozenset(
     {
         'class',
@@ -35,6 +65,20 @@ _DOMAIN_GENERIC_START_TOKENS = frozenset(
         'subjects',
         'teacher',
         'teachers',
+    }
+)
+_LOW_SIGNAL_START_TOKENS = frozenset(
+    {
+        'maam',
+        'madam',
+        'mam',
+        'miss',
+        'mister',
+        'mrs',
+        'ms',
+        'prof',
+        'professor',
+        'sir',
     }
 )
 _UNIGRAM_POS = frozenset({'ADJ', 'NOUN', 'PROPN', 'X'})
@@ -89,10 +133,31 @@ def is_domain_generic_keyphrase(value: str | None) -> bool:
     if value is None:
         return False
 
-    normalized_value = ' '.join(part for part in str(value).strip().lower().split())
+    normalized_value = _normalize_keyphrase_value(value)
     if not normalized_value:
         return False
     return normalized_value in _DOMAIN_GENERIC_KEYPHRASES
+
+
+def is_low_signal_keyphrase(value: str | None) -> bool:
+    if value is None:
+        return False
+
+    normalized_value = _normalize_keyphrase_value(value)
+    if not normalized_value:
+        return False
+
+    if normalized_value in _DOMAIN_GENERIC_KEYPHRASES:
+        return True
+    if normalized_value in _LOW_SIGNAL_KEYPHRASES:
+        return True
+
+    first_part = normalized_value.split(' ', 1)[0]
+    return first_part in _LOW_SIGNAL_START_TOKENS
+
+
+def _normalize_keyphrase_value(value: str | None) -> str:
+    return ' '.join(part for part in str(value or '').strip().lower().split())
 
 
 def _load_spacy_model(*, model_name: str) -> _LanguagePipeline:
@@ -212,7 +277,7 @@ class AnalysisKeyphraseService:
             result.normalized_keyphrase
             for result in keyphrases
             if result.normalized_keyphrase
-            and not is_domain_generic_keyphrase(result.normalized_keyphrase)
+            and not is_low_signal_keyphrase(result.normalized_keyphrase)
         )
         return dict(counts)
 
@@ -242,7 +307,12 @@ class AnalysisKeyphraseService:
         return tuple(
             sorted(
                 collected.values(),
-                key=lambda candidate: (candidate.order, candidate.normalized_keyphrase),
+                key=lambda candidate: (
+                    -candidate.score,
+                    -candidate.normalized_keyphrase.count(' '),
+                    candidate.order,
+                    candidate.normalized_keyphrase,
+                ),
             )
         )
 
@@ -259,7 +329,7 @@ class AnalysisKeyphraseService:
         normalized_keyphrase = self.normalize_for_frequency(keyphrase_text)
         if (
             not normalized_keyphrase
-            or is_domain_generic_keyphrase(normalized_keyphrase)
+            or is_low_signal_keyphrase(normalized_keyphrase)
             or normalized_keyphrase in _DOMAIN_GENERIC_START_TOKENS
             or not self._fits_storage_limits(
                 keyphrase_text=keyphrase_text,
@@ -286,7 +356,7 @@ class AnalysisKeyphraseService:
             return None
         if self._token_length(first) < _MIN_TOKEN_LENGTH or self._token_length(second) < 2:
             return None
-        if self._starts_with_generic_token(first):
+        if self._starts_with_generic_token(first) or self._starts_with_low_signal_token(first):
             return None
 
         second_pos = self._token_pos(second)
@@ -299,8 +369,9 @@ class AnalysisKeyphraseService:
         normalized_keyphrase = self.normalize_for_frequency(keyphrase_text)
         if (
             not normalized_keyphrase
-            or is_domain_generic_keyphrase(normalized_keyphrase)
+            or is_low_signal_keyphrase(normalized_keyphrase)
             or self._starts_with_generic_phrase(normalized_keyphrase)
+            or self._starts_with_low_signal_phrase(normalized_keyphrase)
             or not self._fits_storage_limits(
                 keyphrase_text=keyphrase_text,
                 normalized_keyphrase=normalized_keyphrase,
@@ -345,6 +416,14 @@ class AnalysisKeyphraseService:
     def _starts_with_generic_phrase(self, normalized_phrase: str) -> bool:
         first_part = normalized_phrase.split(' ', 1)[0]
         return first_part in _DOMAIN_GENERIC_START_TOKENS
+
+    def _starts_with_low_signal_token(self, token: _Token) -> bool:
+        normalized = self.normalize_for_frequency(str(getattr(token, 'text', '')))
+        return normalized in _LOW_SIGNAL_START_TOKENS
+
+    def _starts_with_low_signal_phrase(self, normalized_phrase: str) -> bool:
+        first_part = normalized_phrase.split(' ', 1)[0]
+        return first_part in _LOW_SIGNAL_START_TOKENS
 
     def _is_candidate_token(self, token: _Token) -> bool:
         if bool(getattr(token, 'is_space', False)):
@@ -392,4 +471,5 @@ __all__ = [
     'AnalysisKeyphraseService',
     'KeyphraseAnalysisResult',
     'is_domain_generic_keyphrase',
+    'is_low_signal_keyphrase',
 ]

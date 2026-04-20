@@ -224,4 +224,98 @@ describe('AnalysisDashboard', () => {
 
     expect(screen.getByText('Not enough history to show a reliable trend yet.')).toBeInTheDocument()
   })
+
+  it('shows an explicit empty state when no feedback keywords are available', () => {
+    const response = createFacultyDashboardResponse({
+      collections: {
+        ...createFacultyDashboardResponse().collections,
+        keyword_summary: [],
+      },
+    })
+
+    render(
+      <AnalysisDashboard
+        roleVariant="faculty"
+        introDescription="Dashboard test"
+        response={response}
+        isLoading={false}
+        isError={false}
+        error={null}
+        showFilterMismatch={false}
+        emptyTitle="No data"
+        errorTitle="Error"
+        periodControls={{
+          mode: 'current_period',
+          onModeChange: () => undefined,
+          academicYearValue: 'AY 2025-2026',
+          academicYearOptions: [],
+          onAcademicYearChange: () => undefined,
+          semesterValue: '1st Semester',
+          semesterOptions: [],
+          onSemesterChange: () => undefined,
+          periodValue: 'midterm',
+          periodOptions: [],
+          onPeriodChange: () => undefined,
+        }}
+      />,
+    )
+
+    expect(screen.getByText('No feedback themes available yet')).toBeInTheDocument()
+    expect(
+      screen.getByText('No meaningful recurring keywords are available for this selection.'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows an explicit empty state when the selected keyword category has no themes', async () => {
+    const user = userEvent.setup()
+    const response = createFacultyDashboardResponse({
+      collections: {
+        ...createFacultyDashboardResponse().collections,
+        keyword_summary: [
+          {
+            normalized_keyphrase: 'clear explanation',
+            frequency: 4,
+            sentiment_label: 'positive',
+          },
+        ],
+      },
+    })
+
+    render(
+      <AnalysisDashboard
+        roleVariant="faculty"
+        introDescription="Dashboard test"
+        response={response}
+        isLoading={false}
+        isError={false}
+        error={null}
+        showFilterMismatch={false}
+        emptyTitle="No data"
+        errorTitle="Error"
+        periodControls={{
+          mode: 'current_period',
+          onModeChange: () => undefined,
+          academicYearValue: 'AY 2025-2026',
+          academicYearOptions: [],
+          onAcademicYearChange: () => undefined,
+          semesterValue: '1st Semester',
+          semesterOptions: [],
+          onSemesterChange: () => undefined,
+          periodValue: 'midterm',
+          periodOptions: [],
+          onPeriodChange: () => undefined,
+        }}
+      />,
+    )
+
+    await user.click(screen.getByRole('combobox', { name: 'Feedback Cloud Filter' }))
+    await user.click(screen.getByRole('option', { name: 'Neutral' }))
+
+    expect(screen.getByText('No neutral feedback themes available yet')).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'No meaningful recurring neutral keywords are available for this selection.',
+      ),
+    ).toBeInTheDocument()
+  })
 })

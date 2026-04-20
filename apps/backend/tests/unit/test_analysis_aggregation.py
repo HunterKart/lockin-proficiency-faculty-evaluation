@@ -8,7 +8,7 @@ from app.services.evaluations.analysis_aggregation import (
 )
 
 
-def test_build_top_keywords_excludes_domain_generic_terms() -> None:
+def test_build_top_keywords_excludes_domain_generic_and_low_signal_terms() -> None:
     service = EvaluationAnalysisAggregationService(
         session=SimpleNamespace(),
         settings=SimpleNamespace(analysis_pipeline_keyphrase_top_k=5),
@@ -27,6 +27,11 @@ def test_build_top_keywords_excludes_domain_generic_terms() -> None:
                     sentiment_label=AnalysisSentimentLabel.POSITIVE,
                     confidence_score=0.91,
                 ),
+                SimpleNamespace(
+                    normalized_keyphrase='sir',
+                    sentiment_label=AnalysisSentimentLabel.POSITIVE,
+                    confidence_score=0.75,
+                ),
             ]
         ),
         SimpleNamespace(
@@ -40,6 +45,11 @@ def test_build_top_keywords_excludes_domain_generic_terms() -> None:
                     normalized_keyphrase='department',
                     sentiment_label=AnalysisSentimentLabel.NEUTRAL,
                     confidence_score=0.64,
+                ),
+                SimpleNamespace(
+                    normalized_keyphrase='time',
+                    sentiment_label=AnalysisSentimentLabel.NEUTRAL,
+                    confidence_score=0.59,
                 ),
             ]
         ),
