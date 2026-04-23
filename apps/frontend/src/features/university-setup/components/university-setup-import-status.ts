@@ -20,6 +20,12 @@ export function isUniversitySetupImportPending(
   return status != null && PENDING_IMPORT_STATUSES.includes(status)
 }
 
+export function isUniversitySetupImportTerminal(
+  status: UniversitySetupImportStatus | null | undefined,
+): boolean {
+  return status === 'completed' || status === 'expired'
+}
+
 export function isUniversitySetupImportDiscardable(
   status: UniversitySetupImportStatus | null | undefined,
 ): boolean {

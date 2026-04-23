@@ -22,6 +22,7 @@ import { publicPaths } from '@/routes/paths'
 import { clearAuthSessionCache, markLogoutPending, resetAuthEnvironment } from '@/lib/auth-cache'
 import { Button } from '@/components/ui/button'
 import { getMyPreferences, updateMyPreferences, type UserPreferences } from '@/api/users'
+import { cn } from '@/lib/utils'
 import {
   useAcknowledgeAllNotifications as useAcknowledgeAllUserNotifications,
   useAcknowledgeNotification as useAcknowledgeUserNotification,
@@ -198,7 +199,11 @@ export default function AppShellLayout({ session, children }: AppShellLayoutProp
                   variant="ghost"
                   size="icon"
                   aria-label={notificationsLabel}
-                  className="relative cursor-pointer"
+                  className={cn(
+                    'relative cursor-pointer',
+                    bellHasUnread &&
+                      'text-destructive ring-1 ring-destructive/30 ring-offset-2 ring-offset-background',
+                  )}
                 >
                   <Bell className="size-5" />
                   {bellHasUnread ? (

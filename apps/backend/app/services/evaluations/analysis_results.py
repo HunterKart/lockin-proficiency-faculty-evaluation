@@ -7,8 +7,10 @@ from statistics import mean
 from typing import Literal
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.config import Settings
 from app.models.academic import SchoolTerm, Subject, SubjectOffering
 from app.models.department import Department
 from app.models.evaluations import (
@@ -202,6 +204,37 @@ class _ResolvedResultSelection:
 
 
 class EvaluationAnalysisResultsService(BaseEvaluationService):
+    def __init__(self, *, session: AsyncSession, settings: Settings) -> None:
+        super().__init__(session=session, settings=settings)
+        self._aggregation_service: EvaluationAnalysisAggregationService | None = None
+        self._aggregate_cache: dict[
+            tuple[int, AnalysisResultEvaluatorSource],
+            AnalysisAggregationResult,
+        ] = {}
+        self._count_scope_responses_cache: dict[
+            tuple[
+                int,
+                tuple[int, ...] | None,
+                int | None,
+                AnalysisResultEvaluatorSource | None,
+                int | None,
+            ],
+            int,
+        ] = {}
+        self._faculty_ids_for_department_cache: dict[tuple[int, int | None], list[int]] = {}
+        self._historical_department_id_for_faculty_cache: dict[
+            tuple[int, int],
+            int | None,
+        ] = {}
+        self._available_departments_cache: dict[
+            tuple[int, tuple[int, ...]],
+            list[AnalysisDepartmentOption],
+        ] = {}
+        self._faculty_user_map_cache: dict[
+            tuple[int, ...],
+            dict[int, dict[str, int | None | str]],
+        ] = {}
+
     async def reset_materialized_results(self, *, run_id: int) -> None:
         for model in (
             EvaluationUniversityResult,
@@ -2643,6 +2676,20 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         if not selection.resolved_runs:
             return []
 
+        cache_key = (
+            int(university_id),
+            tuple(
+                sorted(
+                    int(resolved.run.id)
+                    for resolved in selection.resolved_runs
+                    if resolved.run is not None
+                )
+            ),
+        )
+        cached = self._available_departments_cache.get(cache_key)
+        if cached is not None:
+            return list(cached)
+
         available_ids: set[int] = set()
         for resolved in selection.resolved_runs:
             if resolved.run is None:
@@ -2669,13 +2716,15 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 .order_by(Department.name.asc(), Department.id.asc())
             )
         ).all()
-        return [
+        options = [
             AnalysisDepartmentOption(
                 department_id=int(department_id),
                 department_name=department_name,
             )
             for department_id, department_name in rows
         ]
+        self._available_departments_cache[cache_key] = options
+        return list(options)
 
     def _records_empty_state(
         self,
@@ -3826,6 +3875,19 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         evaluator_source: AnalysisResultEvaluatorSource | None = None,
         subject_id: int | None = None,
     ) -> int:
+        cache_key = (
+            int(run.id),
+            tuple(sorted(int(faculty_id) for faculty_id in faculty_ids))
+            if faculty_ids is not None
+            else None,
+            int(department_id) if department_id is not None else None,
+            evaluator_source,
+            int(subject_id) if subject_id is not None else None,
+        )
+        cached = self._count_scope_responses_cache.get(cache_key)
+        if cached is not None:
+            return cached
+
         if run.timeframe.source_archive_id is not None:
             stmt = select(func.count(HistoricalEvaluationRecord.id)).where(
                 HistoricalEvaluationRecord.archive_id == run.timeframe.source_archive_id,
@@ -3838,6 +3900,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     evaluator_source or AnalysisResultEvaluatorSource.COMBINED
                 )
                 if requested_role is not None and requested_role is not archive_role:
+                    self._count_scope_responses_cache[cache_key] = 0
                     return 0
             if faculty_ids is not None:
                 stmt = stmt.where(HistoricalEvaluationRecord.faculty_user_id.in_(faculty_ids))
@@ -3845,7 +3908,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 stmt = stmt.where(HistoricalEvaluationRecord.department_id == department_id)
             if subject_id is not None:
                 stmt = stmt.where(HistoricalEvaluationRecord.subject_id == subject_id)
-            return int((await self.session.scalar(stmt)) or 0)
+            count = int((await self.session.scalar(stmt)) or 0)
+            self._count_scope_responses_cache[cache_key] = count
+            return count
 
         stmt = select(func.count(EvaluationSubmission.id)).where(
             EvaluationSubmission.period_id == run.period_id
@@ -3856,6 +3921,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         if department_id is not None:
             faculty_ids = await self._faculty_ids_for_department(department_id=department_id)
             if not faculty_ids:
+                self._count_scope_responses_cache[cache_key] = 0
                 return 0
             stmt = stmt.where(EvaluationSubmission.faculty_id.in_(faculty_ids))
         if role_filter is not None:
@@ -3868,7 +3934,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 )
             else:
                 stmt = stmt.where(EvaluationSubmission.subject_id == subject_id)
-        return int((await self.session.scalar(stmt)) or 0)
+        count = int((await self.session.scalar(stmt)) or 0)
+        self._count_scope_responses_cache[cache_key] = count
+        return count
 
     async def _faculty_ids_for_department(
         self,
@@ -3876,6 +3944,18 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         department_id: int,
         run: EvaluationAnalysisRun | None = None,
     ) -> list[int]:
+        cache_key = (
+            int(department_id),
+            (
+                int(run.timeframe.source_archive_id)
+                if run is not None and run.timeframe.source_archive_id is not None
+                else None
+            ),
+        )
+        cached = self._faculty_ids_for_department_cache.get(cache_key)
+        if cached is not None:
+            return cached.copy()
+
         if run is not None and run.timeframe.source_archive_id is not None:
             faculty_ids = (
                 await self.session.execute(
@@ -3888,13 +3968,17 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                     .distinct()
                 )
             ).scalars()
-            return [int(faculty_id) for faculty_id in faculty_ids.all() if faculty_id is not None]
+            result = [int(faculty_id) for faculty_id in faculty_ids.all() if faculty_id is not None]
+            self._faculty_ids_for_department_cache[cache_key] = result
+            return result.copy()
         faculty_ids = (
             (await self.session.execute(select(User.id).where(User.department_id == department_id)))
             .scalars()
             .all()
         )
-        return [int(faculty_id) for faculty_id in faculty_ids]
+        result = [int(faculty_id) for faculty_id in faculty_ids]
+        self._faculty_ids_for_department_cache[cache_key] = result
+        return result.copy()
 
     async def _historical_department_id_for_faculty(
         self,
@@ -3904,6 +3988,9 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> int | None:
         if run.timeframe.source_archive_id is None:
             return None
+        cache_key = (int(run.id), int(faculty_id))
+        if cache_key in self._historical_department_id_for_faculty_cache:
+            return self._historical_department_id_for_faculty_cache[cache_key]
         department_ids = {
             int(department_id)
             for department_id in (
@@ -3920,8 +4007,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             if department_id is not None
         }
         if len(department_ids) != 1:
+            self._historical_department_id_for_faculty_cache[cache_key] = None
             return None
-        return next(iter(department_ids))
+        department_id = next(iter(department_ids))
+        self._historical_department_id_for_faculty_cache[cache_key] = department_id
+        return department_id
 
     async def _load_scope_qualitative_rows(
         self,
@@ -4062,10 +4152,12 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         return items
 
     def _aggregation_helper(self) -> EvaluationAnalysisAggregationService:
-        return EvaluationAnalysisAggregationService(
-            session=self.session,
-            settings=self.settings,
-        )
+        if self._aggregation_service is None:
+            self._aggregation_service = EvaluationAnalysisAggregationService(
+                session=self.session,
+                settings=self.settings,
+            )
+        return self._aggregation_service
 
     def _faculty_overall_score(self, faculty_bundle: dict[str, object] | None) -> float | None:
         if faculty_bundle is None:
@@ -6054,6 +6146,11 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
             semester=semester,
             assessment_period=assessment_period,
         )
+        if available_departments is None:
+            available_departments = await self._available_departments_for_selection(
+                university_id=university_id,
+                selection=selection,
+            )
         if not selection.resolved_runs:
             return self._overview_response(
                 scope=scope,
@@ -6252,13 +6349,16 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         faculty_id: int,
     ) -> list[AnalysisSubjectOption]:
         if resolved.run is not None and resolved.run.timeframe.source_archive_id is not None:
+            subject_title_label = func.min(HistoricalEvaluationRecord.subject_title).label(
+                'subject_title'
+            )
             rows = (
                 await self.session.execute(
                     select(
                         HistoricalEvaluationRecord.subject_id,
                         Subject.subject_name_abbreviated,
                         Subject.subject_full_name,
-                        HistoricalEvaluationRecord.subject_title,
+                        subject_title_label,
                     )
                     .outerjoin(Subject, Subject.id == HistoricalEvaluationRecord.subject_id)
                     .where(
@@ -6267,10 +6367,15 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                         HistoricalEvaluationRecord.faculty_user_id == faculty_id,
                         HistoricalEvaluationRecord.subject_id.is_not(None),
                     )
-                    .distinct()
+                    .group_by(
+                        HistoricalEvaluationRecord.subject_id,
+                        Subject.subject_name_abbreviated,
+                        Subject.subject_full_name,
+                    )
                     .order_by(
                         Subject.subject_name_abbreviated.asc(),
-                        HistoricalEvaluationRecord.id.asc(),
+                        subject_title_label.asc(),
+                        HistoricalEvaluationRecord.subject_id.asc(),
                     )
                 )
             ).all()
@@ -7227,9 +7332,7 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 university_id=university_id,
                 selection=selection,
             )
-        available_evaluator_sources = await self._available_evaluator_sources_for_selection(
-            selection=selection
-        )
+        available_evaluator_sources = [AnalysisResultEvaluatorSource.COMBINED]
         if not selection.resolved_runs:
             return self._template_detail_response(
                 scope=scope,
@@ -7387,14 +7490,16 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
         run: EvaluationAnalysisRun,
         evaluator_source: AnalysisResultEvaluatorSource,
     ) -> AnalysisAggregationResult:
-        aggregation_service = EvaluationAnalysisAggregationService(
-            session=self.session,
-            settings=self.settings,
-        )
-        return await aggregation_service.aggregate_run_for_evaluator_source(
+        cache_key = (int(run.id), evaluator_source)
+        cached = self._aggregate_cache.get(cache_key)
+        if cached is not None:
+            return cached
+        aggregation = await self._aggregation_helper().aggregate_run_for_evaluator_source(
             run=run,
             evaluator_role_filter=self._evaluator_role_filter(evaluator_source),
         )
+        self._aggregate_cache[cache_key] = aggregation
+        return aggregation
 
     async def _build_faculty_scope(self, *, user: User) -> FacultyScopeMetadata:
         department_name = None
@@ -7438,6 +7543,10 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
     ) -> dict[int, dict[str, int | None | str]]:
         if not faculty_ids:
             return {}
+        cache_key = tuple(sorted(int(faculty_id) for faculty_id in faculty_ids))
+        cached = self._faculty_user_map_cache.get(cache_key)
+        if cached is not None:
+            return dict(cached)
         rows = (
             await self.session.execute(
                 select(
@@ -7448,13 +7557,15 @@ class EvaluationAnalysisResultsService(BaseEvaluationService):
                 ).where(User.id.in_(faculty_ids))
             )
         ).all()
-        return {
+        result = {
             int(user_id): {
                 'faculty_name': f'{first_name} {last_name}'.strip(),
                 'department_id': int(department_id) if department_id is not None else None,
             }
             for user_id, first_name, last_name, department_id in rows
         }
+        self._faculty_user_map_cache[cache_key] = result
+        return dict(result)
 
     async def _department_name_map(self, department_ids: list[int]) -> dict[int, str]:
         if not department_ids:

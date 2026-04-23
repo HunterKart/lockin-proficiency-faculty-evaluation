@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import io
+import logging
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -33,6 +35,7 @@ from app.services.evaluations.reports import (
 )
 
 router = APIRouter(prefix='/reports', tags=['Reports'])
+logger = logging.getLogger(__name__)
 
 SessionUser = Annotated[User, Depends(require_session_user)]
 
@@ -62,6 +65,24 @@ def _error_response(request: Request, *, exc: ReportsAccessError) -> Response:
         code=exc.code,
         message=exc.message,
         request_id=_request_id(request),
+    )
+
+
+def _log_latency(
+    request: Request,
+    *,
+    event: str,
+    started_at: float,
+    **extra: object,
+) -> None:
+    logger.info(
+        event,
+        extra={
+            'request_id': _request_id(request),
+            'path': str(request.url.path),
+            'duration_ms': round((perf_counter() - started_at) * 1000, 2),
+            **extra,
+        },
     )
 
 
@@ -202,6 +223,7 @@ async def get_available_subjects(
     role_name = await _ensure_reports_role(request=request, session=session, user=user)
     if isinstance(role_name, Response):
         return role_name
+    started_at = perf_counter()
     try:
         return await service.get_available_subjects(
             user=user,
@@ -214,6 +236,14 @@ async def get_available_subjects(
         )
     except ReportsAccessError as exc:
         return _error_response(request, exc=exc)
+    finally:
+        _log_latency(
+            request,
+            event='reports.available_subjects.completed',
+            started_at=started_at,
+            source=source.value,
+            faculty_user_id=faculty_user_id,
+        )
 
 
 @router.get('/available-departments', response_model=ReportAvailableDepartmentsResponse)

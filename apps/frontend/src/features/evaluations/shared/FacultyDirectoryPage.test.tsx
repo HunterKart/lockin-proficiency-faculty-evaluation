@@ -323,6 +323,99 @@ describe('FacultyDirectoryPage', { timeout: 30_000 }, () => {
     ).toBeInTheDocument()
   })
 
+  it('disables Generate Report when the selected faculty filters resolve to an empty template-detail report', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+    mockUseFacultyDirectoryDetail.mockImplementation(
+      (
+        facultyUserId: number | null,
+        params?: { evaluation_source?: AnalysisResultEvaluatorSource },
+      ) => {
+        if (facultyUserId == null) {
+          return {
+            data: undefined,
+            isPending: false,
+            isError: false,
+            isFetching: false,
+            error: null,
+          }
+        }
+
+        const result = buildDetailResult(facultyUserId, params?.evaluation_source)
+        if (result.data) {
+          result.data.report.empty_state = {
+            is_empty: true,
+            reason: 'no_results_for_filter',
+          }
+          result.data.report.collections.sections = []
+          result.data.report.summary.respondents_count = 0
+        }
+        return result
+      },
+    )
+
+    renderWithQueryClient(<FacultyDirectoryPage />)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: /View evaluation results for Dr\. Alexander Y\. Bucol/i,
+      }),
+    )
+
+    expect(
+      await screen.findByText('No detailed report is available for these filters'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Report' })).toBeDisabled()
+  })
+
+  it('clears stale faculty report content and shows a loading shell while detail filters refetch', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 'never' })
+
+    mockUseFacultyDirectoryDetail.mockImplementation(
+      (
+        facultyUserId: number | null,
+        params?: { evaluation_source?: AnalysisResultEvaluatorSource },
+      ) => {
+        if (facultyUserId == null) {
+          return {
+            data: undefined,
+            isPending: false,
+            isError: false,
+            isFetching: false,
+            error: null,
+          }
+        }
+
+        if (params?.evaluation_source === 'student') {
+          return {
+            data: undefined,
+            isPending: false,
+            isError: false,
+            isFetching: true,
+            error: null,
+          }
+        }
+
+        return buildDetailResult(facultyUserId, params?.evaluation_source)
+      },
+    )
+
+    renderWithQueryClient(<FacultyDirectoryPage />)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: /View evaluation results for Dr\. Alexander Y\. Bucol/i,
+      }),
+    )
+
+    expect(await screen.findByText('Dr. Alexander Y. Bucol')).toBeInTheDocument()
+
+    await selectOptionByLabel(user, 'Evaluation Source', 'Students')
+
+    expect(await screen.findByText('Loading the faculty evaluation report.')).toBeInTheDocument()
+    expect(screen.queryByText('Dr. Alexander Y. Bucol')).not.toBeInTheDocument()
+    expect(screen.queryByText('Open-Ended Questions')).not.toBeInTheDocument()
+  })
+
   it('redirects Generate Report to Reports Center step 3 with a report-context token', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 'never' })
 

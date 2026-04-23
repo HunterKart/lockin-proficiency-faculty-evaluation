@@ -24,7 +24,6 @@ import {
   resetAuthEnvironment,
 } from '@/lib/auth-cache'
 import { logger } from '@/lib/logger'
-import { peekRecentRouteSession } from '@/lib/route-session-cache'
 import { publicPaths } from '@/routes/paths'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { applyTheme, getLocalTheme } from '@/lib/theme'
@@ -86,7 +85,6 @@ export default function AppShell() {
   const shouldProbeSession = isAuthLocation || isDashboardLocation || sessionLikelyActive
   const sessionQuery = useQuery({
     ...sessionQueryOptions(),
-    initialData: peekRecentRouteSession(queryClient),
     enabled: shouldProbeSession && !suppressRedirectSessionProbe,
     refetchOnMount: !suppressRedirectSessionProbe,
     refetchOnReconnect: false,

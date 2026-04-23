@@ -146,6 +146,25 @@ function createDefaultReportState({
   }
 }
 
+function availableUniversityReportSources(
+  scope: ScopeValue,
+  availableSources: ReadonlyArray<'combined' | 'student' | 'department_head'>,
+): AnalysisResultUiEvaluatorSource[] {
+  if (scope === 'university') {
+    return ['combined']
+  }
+
+  return availableSources.map((source) => {
+    if (source === 'student') {
+      return 'students'
+    }
+    if (source === 'department_head') {
+      return 'dept_head'
+    }
+    return 'combined'
+  })
+}
+
 function combineOverallFeedbackBuckets(
   {
     positive,
@@ -294,6 +313,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
     totalPages: recordsQuery.data?.pagination?.total_pages ?? 0,
   }
   const paginatedRecords = records
+  const recordsLoading = recordsQuery.isPending || recordsQuery.isFetching
 
   const selectorQuery = useQuery({
     ...universityAnalysisOverviewQueryOptions({
@@ -341,12 +361,15 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
     queryFn: fetchCurrentUserProfile,
     enabled: viewMode === 'report',
   })
+  const selectorLoading =
+    (viewMode === 'summary' || viewMode === 'report') &&
+    (selectorQuery.isPending || selectorQuery.isFetching)
+  const summaryLoading = summaryQueryEnabled && (summaryQuery.isPending || summaryQuery.isFetching)
+  const reportLoading = reportQueryEnabled && (reportQuery.isPending || reportQuery.isFetching)
+  const profileLoading =
+    viewMode === 'report' && (profileQuery.isPending || profileQuery.isFetching)
 
-  const availableDepartments =
-    selectorQuery.data?.available_departments ??
-    summaryQuery.data?.available_departments ??
-    reportQuery.data?.available_departments ??
-    EMPTY_DEPARTMENTS
+  const availableDepartments = selectorQuery.data?.available_departments ?? EMPTY_DEPARTMENTS
   const departmentOptions = useMemo<DepartmentFilterOption[]>(
     () =>
       availableDepartments.map((department) => ({
@@ -358,6 +381,9 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   )
 
   useEffect(() => {
+    if (selectorLoading && !selectorQuery.data) {
+      return
+    }
     const validDepartmentIds = new Set(
       availableDepartments.map((department) => String(department.department_id)),
     )
@@ -367,20 +393,14 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
         departmentId: null,
       }))
     }
-  }, [availableDepartments, selectionState.departmentId])
+  }, [availableDepartments, selectionState.departmentId, selectorLoading, selectorQuery.data])
 
   useEffect(() => {
-    const availableSources = reportQuery.data?.evaluator_source.available ?? []
     const validValues = new Set(
-      availableSources.map((source) => {
-        if (source === 'student') {
-          return 'students'
-        }
-        if (source === 'department_head') {
-          return 'dept_head'
-        }
-        return 'combined'
-      }),
+      availableUniversityReportSources(
+        selectionState.scope,
+        reportQuery.data?.evaluator_source.available ?? [],
+      ),
     )
     if (validValues.size > 0 && !validValues.has(reportState.evaluatorSource)) {
       setReportState((current) => ({
@@ -388,7 +408,11 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
         evaluatorSource: Array.from(validValues)[0] as AnalysisResultUiEvaluatorSource,
       }))
     }
-  }, [reportQuery.data?.evaluator_source.available, reportState.evaluatorSource])
+  }, [
+    selectionState.scope,
+    reportQuery.data?.evaluator_source.available,
+    reportState.evaluatorSource,
+  ])
 
   const selectedDepartment = useMemo(
     () =>
@@ -418,7 +442,12 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleGenerateReport(): void {
-    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
+    const activeResponse = reportQuery.data ?? null
+    if (activeResponse?.empty_state.is_empty) {
+      return
+    }
+
+    const activePeriod = activeResponse?.period ?? selectedPeriod ?? null
     if (!activePeriod) {
       return
     }
@@ -567,7 +596,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recordsQuery.isPending ? (
+                {recordsLoading ? (
                   <PageTableMessageRow colSpan={5} pageSize={pagination.pageSize}>
                     <AnalysisLoadingState label="Loading university evaluation result records." />
                   </PageTableMessageRow>
@@ -658,7 +687,11 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   }
 
   function renderSummaryView(): JSX.Element {
-    const response = summaryQueryEnabled ? (summaryQuery.data ?? null) : null
+    const response = summaryLoading
+      ? null
+      : summaryQueryEnabled
+        ? (summaryQuery.data ?? null)
+        : null
     const departmentSelectionNeeded =
       selectionState.scope === 'department' && selectionState.departmentId == null
     const departmentScopeFeedback = response
@@ -756,7 +789,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                   }
                   searchPlaceholder="Search department..."
                   allowClear
-                  disabled={selectorQuery.isPending || departmentOptions.length === 0}
+                  disabled={selectorLoading || departmentOptions.length === 0}
                   showDepartmentHead={false}
                   containerClassName={dashboardDepartmentFilterContainerClassName}
                   labelClassName={dashboardFilterLabelClassName}
@@ -768,7 +801,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
         </section>
 
         {departmentSelectionNeeded ? (
-          selectorQuery.isPending && !selectorQuery.data ? (
+          selectorLoading && !selectorQuery.data ? (
             <AnalysisLoadingState label="Loading the departments available for this period." />
           ) : selectorQuery.error && departmentOptions.length === 0 ? (
             <AnalysisSurfaceState
@@ -787,7 +820,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
               description="Choose a department to load the department-level evaluation summary for this period."
             />
           )
-        ) : summaryQuery.isPending ? (
+        ) : summaryLoading ? (
           <AnalysisLoadingState label="Loading the university evaluation overview for the selected period." />
         ) : null}
 
@@ -922,7 +955,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
   }
 
   function renderReportView(): JSX.Element {
-    const response = reportQueryEnabled ? (reportQuery.data ?? null) : null
+    const response = reportLoading ? null : reportQueryEnabled ? (reportQuery.data ?? null) : null
     const universityName = profileQuery.data?.university_name?.trim() || 'University'
     const termLine = response
       ? formatResultsOverviewTerm(response.period)
@@ -936,21 +969,19 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
       selectionState.scope === 'department'
         ? (selectedDepartment?.department_name ?? 'Select Department')
         : 'University-wide Evaluation Results'
-    const availableSources = reportQuery.data?.evaluator_source.available ?? []
+    const availableSources = availableUniversityReportSources(
+      selectionState.scope,
+      reportQuery.data?.evaluator_source.available ?? [],
+    )
     const evaluatorSourceOptions = ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => {
-      if (option.value === 'students') {
-        return availableSources.includes('student')
-      }
-      if (option.value === 'dept_head') {
-        return availableSources.includes('department_head')
-      }
-      return availableSources.includes('combined')
+      return availableSources.includes(option.value)
     })
-    const showReportLoading =
-      profileQuery.isPending || (reportQueryEnabled && reportQuery.isPending)
+    const showReportLoading = profileLoading || reportLoading
     const showReportError = reportQueryEnabled && reportQuery.error != null
     const canGenerateReport =
+      response != null &&
       selectedPeriod != null &&
+      !response.empty_state.is_empty &&
       !showReportLoading &&
       !showReportError &&
       profileQuery.error == null &&
@@ -1033,6 +1064,7 @@ export default function UniversityAdminEvaluationInsightsPage(): JSX.Element {
                   placeholder="Select Evaluation Source"
                   containerClassName="w-full sm:w-[15rem]"
                   triggerClassName={dashboardEnabledTriggerClassName}
+                  disabled={selectionState.scope === 'university'}
                 />
 
                 <ResultsSegmentedControl

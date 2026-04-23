@@ -2749,6 +2749,68 @@ async def test_apply_historical_import_keeps_potential_duplicates_when_requested
 
 
 @pytest.mark.asyncio
+async def test_analyze_historical_import_blocks_already_imported_archive(
+    api_client: AsyncClient,
+    admin_context: AdminContext,
+    db_session: AsyncSession,
+    roles,
+) -> None:
+    await login_admin(api_client, admin_context)
+    template, _offering = await _seed_historical_matching_context(
+        db_session,
+        admin_context=admin_context,
+        roles=roles,
+    )
+    await _seed_historical_taxonomy(
+        db_session,
+        university_id=admin_context.university.id,
+        major_name='College',
+        major_code='COL',
+        education_level=MajorDepartmentEducationLevel.COLLEGE,
+        department_name='College of Nursing',
+        department_code='CON',
+    )
+    metadata = _historical_import_metadata(template=template)
+    await db_session.commit()
+    csv_payload = _canonical_csv_payload()
+
+    first_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=metadata,
+        files={'file': ('historical.csv', csv_payload, 'text/csv')},
+    )
+    assert first_response.status_code == status.HTTP_202_ACCEPTED, first_response.text
+    first_session_id = first_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=first_session_id)
+    apply_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/apply',
+        json={'sessionId': first_session_id},
+    )
+    assert apply_response.status_code == status.HTTP_202_ACCEPTED, apply_response.text
+    await _run_historical_import_apply(db_session, session_id=first_session_id)
+
+    second_response = await api_client.post(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/analyze',
+        data=metadata,
+        files={'file': ('historical.csv', csv_payload, 'text/csv')},
+    )
+    assert second_response.status_code == status.HTTP_202_ACCEPTED, second_response.text
+    second_session_id = second_response.json()['sessionId']
+    await _run_historical_import_analysis(db_session, session_id=second_session_id)
+
+    session_response = await api_client.get(
+        '/api/v1/university-admin/university-setup/historical-evaluations/import/sessions/'
+        f'{second_session_id}'
+    )
+    assert session_response.status_code == status.HTTP_200_OK, session_response.text
+    body = session_response.json()
+    assert body['status'] == UniversitySetupImportStatus.ANALYSIS_FAILED.value
+    assert body['lastErrorCode'] == 'HISTORICAL_ARCHIVE_DUPLICATE'
+    assert body['lastErrorMessage'] == 'This historical evaluation file has already been imported.'
+    assert 'This historical evaluation file has already been imported.' in body['globalErrors']
+
+
+@pytest.mark.asyncio
 async def test_apply_historical_import_skips_later_potential_duplicates_when_requested(
     api_client: AsyncClient,
     admin_context: AdminContext,

@@ -33,6 +33,7 @@ function createQueryResult<T>(data: T) {
   return {
     data,
     isPending: false,
+    isFetching: false,
     isError: false,
     error: null,
   }
@@ -98,6 +99,45 @@ describe('FacultyEvaluationResultsDashboard', () => {
     expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
   })
 
+  it('uses canonical records filters for current labels and select-period options', async () => {
+    const user = userEvent.setup()
+
+    mockUseFacultyAnalysisRecords.mockReturnValue(
+      createQueryResult(
+        createFacultyRecordsResponse({
+          records: [createFacultyRecordsResponse().records[0]],
+          filters: {
+            school_year_labels: ['AY 2025-2026', 'AY 2024-2025'],
+            semesters: ['2nd Semester', '1st Semester'],
+            assessment_periods: ['final', 'midterm'],
+          },
+        }),
+      ),
+    )
+
+    renderWithQueryClient(<FacultyEvaluationResultsDashboard />)
+
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent(
+      'AY 2025-2026',
+    )
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent('2nd Semester')
+    expect(screen.getByRole('combobox', { name: 'Period' })).not.toHaveTextContent(
+      'No Periods Available',
+    )
+
+    await user.click(screen.getByRole('radio', { name: 'Select Period' }))
+    await user.click(screen.getByRole('combobox', { name: 'Academic Year' }))
+    expect(screen.getByRole('option', { name: 'AY 2024-2025' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('combobox', { name: 'Semester' }))
+    expect(screen.getByRole('option', { name: '1st Semester' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('combobox', { name: 'Period' }))
+    expect(screen.getByRole('option', { name: 'Midterm' })).toBeInTheDocument()
+  })
+
   it('keeps strengths and feedback cloud inside one divided panel and uses blue for neutral feedback', () => {
     renderWithQueryClient(<FacultyEvaluationResultsDashboard />)
 
@@ -138,7 +178,7 @@ describe('FacultyEvaluationResultsDashboard', () => {
     expect(screen.getByRole('button', { name: 'Hide notice' })).toBeInTheDocument()
   })
 
-  it('relies on the filter controls alone when no completed dashboard periods exist', async () => {
+  it('keeps canonical filter controls available when backend filters exist without current records', async () => {
     const user = userEvent.setup()
 
     mockUseFacultyAnalysisRecords.mockReturnValue(
@@ -177,12 +217,9 @@ describe('FacultyEvaluationResultsDashboard', () => {
 
     await user.click(screen.getByRole('radio', { name: 'Select Period' }))
 
-    expect(
-      screen.queryByText('No completed dashboard periods are available yet.'),
-    ).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Semester' })).toBeDisabled()
-    expect(screen.getByRole('combobox', { name: 'Period' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Semester' })).not.toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Period' })).not.toBeDisabled()
   })
 
   it('switches the analytics heading when the chart tab changes', async () => {

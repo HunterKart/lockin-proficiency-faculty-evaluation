@@ -9,11 +9,7 @@ import { canAccessEvaluationView, hasEvaluationView } from '@/features/evaluatio
 import { getManualSignupDraft } from '@/lib/manual-signup/draft'
 import { getManualSignupDraftGuardNotice } from '@/lib/manual-signup/flow-state'
 import { markProtectedRedirectSessionFailure } from '@/lib/auth-cache'
-import {
-  getRouteSessionSnapshot,
-  isFreshRouteSessionSnapshot,
-  ROUTE_SESSION_STALE_TIME_MS,
-} from '@/lib/route-session-cache'
+import { getRouteSessionSnapshot } from '@/lib/route-session-cache'
 import { publicPaths } from '@/routes/paths'
 import {
   normalizeDashboardSearchForView,
@@ -71,6 +67,26 @@ const dashboardSearchEquals = (
     .filter(([, value]) => typeof value !== 'undefined')
     .sort(([a], [b]) => a.localeCompare(b))
   return JSON.stringify(leftEntries) === JSON.stringify(rightEntries)
+}
+
+const serializeRedirectTarget = (location: { pathname: string; search: unknown }): string => {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(searchToObject(location.search))) {
+    if (value == null) {
+      continue
+    }
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (item != null) {
+          params.append(key, String(item))
+        }
+      }
+      continue
+    }
+    params.set(key, String(value))
+  }
+  const search = params.toString()
+  return search.length > 0 ? `${location.pathname}?${search}` : location.pathname
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -213,43 +229,9 @@ const ensureRouteSession = async (queryClient: QueryClient): Promise<SessionResp
     return snapshot.promise
   }
 
-  if (snapshot.session && isFreshRouteSessionSnapshot(snapshot.sessionAt)) {
-    return snapshot.session
-  }
-
-  if (snapshot.unauthorizedError && isFreshRouteSessionSnapshot(snapshot.unauthorizedAt)) {
-    throw snapshot.unauthorizedError
-  }
-
-  const promise = queryClient
-    .fetchQuery({
-      ...sessionQueryOptions(),
-      staleTime: ROUTE_SESSION_STALE_TIME_MS,
-      gcTime: ROUTE_SESSION_STALE_TIME_MS,
-    })
-    .then((session) => {
-      queryClient.setQueryData(sessionQueryOptions().queryKey, session)
-      snapshot.session = session
-      snapshot.sessionAt = Date.now()
-      snapshot.unauthorizedError = null
-      snapshot.unauthorizedAt = 0
-      return session
-    })
-    .catch((error: unknown) => {
-      snapshot.session = null
-      snapshot.sessionAt = 0
-      if (error instanceof UnauthorizedError) {
-        snapshot.unauthorizedError = error
-        snapshot.unauthorizedAt = Date.now()
-      } else {
-        snapshot.unauthorizedError = null
-        snapshot.unauthorizedAt = 0
-      }
-      throw error
-    })
-    .finally(() => {
-      snapshot.promise = null
-    })
+  const promise = queryClient.fetchQuery(sessionQueryOptions()).finally(() => {
+    snapshot.promise = null
+  })
 
   snapshot.promise = promise
   return promise
@@ -279,7 +261,7 @@ const roleRoute = new Route({
         throw redirect({
           to: publicPaths.login,
           search: {
-            redirect: `${location.pathname}${location.search}`,
+            redirect: serializeRedirectTarget(location),
           },
           replace: true,
         })
@@ -298,7 +280,7 @@ const dashboardRoute = new Route({
     validateDashboardSearch(search as Record<string, unknown>),
   beforeLoad: async ({ context, location, params }) => {
     try {
-      const session = context.session
+      const session = context.session ?? (await ensureRouteSession(requireQueryClient(context)))
       const allowedViews = new Set(allowedViewsForRole(session.role))
       const rawSearch = searchToObject(location.search)
       const currentSearch = validateDashboardSearch(rawSearch)
@@ -379,7 +361,7 @@ const dashboardRoute = new Route({
         throw redirect({
           to: publicPaths.login,
           search: {
-            redirect: `${location.pathname}${location.search}`,
+            redirect: serializeRedirectTarget(location),
           },
           replace: true,
         })
@@ -387,7 +369,8 @@ const dashboardRoute = new Route({
       throw error
     }
   },
-  loader: ({ context }) => context.session,
+  loader: async ({ context }) =>
+    context.session ?? (await ensureRouteSession(requireQueryClient(context))),
 })
 
 // Backward compatibility: redirect old paths to the new structure
@@ -416,7 +399,7 @@ const legacyDashboardRoute = new Route({
         throw redirect({
           to: publicPaths.login,
           search: {
-            redirect: `${location.pathname}${location.search}`,
+            redirect: serializeRedirectTarget(location),
           },
           replace: true,
         })
@@ -442,7 +425,7 @@ const legacyDashboardRoleRoute = new Route({
         throw redirect({
           to: publicPaths.login,
           search: {
-            redirect: `${location.pathname}${location.search}`,
+            redirect: serializeRedirectTarget(location),
           },
           replace: true,
         })

@@ -1,5 +1,15 @@
 import { REPORT_CENTER_ENTRY_SEARCH_KEYS } from '@/features/evaluations/shared/report-center-prefill'
 
+const AI_SUGGESTIONS_DEFAULT_PAGE_SIZE = '5'
+const AI_SUGGESTIONS_SEARCH_KEYS = [
+  'aiSuggestionsMode',
+  'aiSuggestionId',
+  'aiSuggestionsPage',
+  'aiSuggestionsPageSize',
+  'aiSuggestionsStatus',
+  'aiSuggestionsScope',
+] as const
+
 export type DashboardSearch = Record<string, unknown> & {
   view?: string
   notice?: string
@@ -28,6 +38,12 @@ export type DashboardSearch = Record<string, unknown> & {
   schoolYearSearch?: string
   schoolYearPage?: string
   schoolYearPageSize?: string
+  aiSuggestionsMode?: 'list' | 'generate' | 'detail'
+  aiSuggestionId?: string
+  aiSuggestionsPage?: string
+  aiSuggestionsPageSize?: string
+  aiSuggestionsStatus?: 'all' | 'active' | 'archived'
+  aiSuggestionsScope?: 'all' | 'self' | 'faculty'
 }
 
 const parsePositiveIntegerSearch = (value: unknown): string | undefined => {
@@ -101,6 +117,9 @@ export const validateDashboardSearch = (search: Record<string, unknown>): Dashbo
   const assignmentPageSize = parsePositiveIntegerSearch(search.assignmentPageSize)
   const analysisRunPage = parsePositiveIntegerSearch(search.analysisRunPage)
   const analysisRunPageSize = parsePositiveIntegerSearch(search.analysisRunPageSize)
+  const aiSuggestionId = parsePositiveIntegerSearch(search.aiSuggestionId)
+  const aiSuggestionsPage = parsePositiveIntegerSearch(search.aiSuggestionsPage)
+  const aiSuggestionsPageSize = parsePositiveIntegerSearch(search.aiSuggestionsPageSize)
   const schoolYearStatus =
     search.schoolYearStatus === 'all' ||
     search.schoolYearStatus === 'active' ||
@@ -143,6 +162,24 @@ export const validateDashboardSearch = (search: Record<string, unknown>): Dashbo
     typeof search.schoolYearSearch === 'string' && search.schoolYearSearch.trim().length > 0
       ? search.schoolYearSearch.trim()
       : undefined
+  const aiSuggestionsMode =
+    search.aiSuggestionsMode === 'list' ||
+    search.aiSuggestionsMode === 'generate' ||
+    search.aiSuggestionsMode === 'detail'
+      ? search.aiSuggestionsMode
+      : undefined
+  const aiSuggestionsStatus =
+    search.aiSuggestionsStatus === 'all' ||
+    search.aiSuggestionsStatus === 'active' ||
+    search.aiSuggestionsStatus === 'archived'
+      ? search.aiSuggestionsStatus
+      : undefined
+  const aiSuggestionsScope =
+    search.aiSuggestionsScope === 'all' ||
+    search.aiSuggestionsScope === 'self' ||
+    search.aiSuggestionsScope === 'faculty'
+      ? search.aiSuggestionsScope
+      : undefined
 
   if (view) next.view = view
   if (notice) next.notice = notice
@@ -173,6 +210,12 @@ export const validateDashboardSearch = (search: Record<string, unknown>): Dashbo
   if (schoolYearSearch) next.schoolYearSearch = schoolYearSearch
   if (schoolYearPage) next.schoolYearPage = schoolYearPage
   if (schoolYearPageSize) next.schoolYearPageSize = schoolYearPageSize
+  if (aiSuggestionsMode) next.aiSuggestionsMode = aiSuggestionsMode
+  if (aiSuggestionId) next.aiSuggestionId = aiSuggestionId
+  if (aiSuggestionsPage) next.aiSuggestionsPage = aiSuggestionsPage
+  if (aiSuggestionsPageSize) next.aiSuggestionsPageSize = aiSuggestionsPageSize
+  if (aiSuggestionsStatus) next.aiSuggestionsStatus = aiSuggestionsStatus
+  if (aiSuggestionsScope) next.aiSuggestionsScope = aiSuggestionsScope
 
   REPORT_CENTER_ENTRY_SEARCH_KEYS.forEach((key) => {
     const value = search[key]
@@ -249,6 +292,27 @@ export const normalizeDashboardSearchForView = (
       }
     })
   }
+  if (view === 'ai_suggestions') {
+    if (search.aiSuggestionsMode && search.aiSuggestionsMode !== 'list') {
+      cleaned.aiSuggestionsMode = search.aiSuggestionsMode
+    }
+    if (search.aiSuggestionId) cleaned.aiSuggestionId = search.aiSuggestionId
+    if (search.aiSuggestionsPage && search.aiSuggestionsPage !== '1') {
+      cleaned.aiSuggestionsPage = search.aiSuggestionsPage
+    }
+    if (
+      search.aiSuggestionsPageSize &&
+      search.aiSuggestionsPageSize !== AI_SUGGESTIONS_DEFAULT_PAGE_SIZE
+    ) {
+      cleaned.aiSuggestionsPageSize = search.aiSuggestionsPageSize
+    }
+    if (search.aiSuggestionsStatus && search.aiSuggestionsStatus !== 'all') {
+      cleaned.aiSuggestionsStatus = search.aiSuggestionsStatus
+    }
+    if (search.aiSuggestionsScope && search.aiSuggestionsScope !== 'all') {
+      cleaned.aiSuggestionsScope = search.aiSuggestionsScope
+    }
+  }
   if (view.startsWith('university_setup') && search.importSessionId) {
     cleaned.importSessionId = search.importSessionId
   }
@@ -299,6 +363,9 @@ export const pruneViewLocalSearch = (search: Record<string, unknown>) => {
   delete cleaned.schoolYearSearch
   delete cleaned.schoolYearPage
   delete cleaned.schoolYearPageSize
+  AI_SUGGESTIONS_SEARCH_KEYS.forEach((key) => {
+    delete cleaned[key]
+  })
   REPORT_CENTER_ENTRY_SEARCH_KEYS.forEach((key) => {
     delete cleaned[key]
   })

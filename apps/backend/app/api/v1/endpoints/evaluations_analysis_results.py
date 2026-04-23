@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+from time import perf_counter
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -39,6 +41,7 @@ from app.services.auth.rbac import fetch_role_names
 from app.services.evaluations.analysis_results import EvaluationAnalysisResultsService
 
 router = APIRouter(prefix='/evaluations/analysis/results', tags=['Evaluation Analysis Results'])
+logger = logging.getLogger(__name__)
 
 SessionUser = Annotated[User, Depends(require_session_user)]
 
@@ -77,6 +80,24 @@ def _not_found_response(request: Request, *, message: str) -> Response:
         code='ANALYSIS_SCOPE_UNAVAILABLE',
         message=message,
         request_id=_request_id(request),
+    )
+
+
+def _log_latency(
+    request: Request,
+    *,
+    event: str,
+    started_at: float,
+    **extra: object,
+) -> None:
+    logger.info(
+        event,
+        extra={
+            'request_id': _request_id(request),
+            'path': str(request.url.path),
+            'duration_ms': round((perf_counter() - started_at) * 1000, 2),
+            **extra,
+        },
     )
 
 
@@ -854,16 +875,27 @@ async def get_university_result_dashboard(
             message='Department scope requires a department_id query parameter.',
         )
 
-    response = await service.get_university_dashboard(
-        user=user,
-        period_id=period_id,
-        source_kind=source_kind,
-        school_year_label=school_year_label,
-        semester=semester,
-        assessment_period=assessment_period,
-        scope=scope,
-        department_id=department_id,
-    )
+    started_at = perf_counter()
+    response = None
+    try:
+        response = await service.get_university_dashboard(
+            user=user,
+            period_id=period_id,
+            source_kind=source_kind,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+            scope=scope,
+            department_id=department_id,
+        )
+    finally:
+        _log_latency(
+            request,
+            event='analysis_results.university_dashboard.completed',
+            started_at=started_at,
+            scope=scope.value,
+            department_id=department_id,
+        )
     if response is None:
         return _not_found_response(
             request,
@@ -971,16 +1003,27 @@ async def get_university_result_overview(
             message='Department scope requires a department_id query parameter.',
         )
 
-    response = await service.get_university_overview(
-        user=user,
-        timeframe_id=timeframe_id,
-        source_kind=source_kind,
-        school_year_label=school_year_label,
-        semester=semester,
-        assessment_period=assessment_period,
-        scope=scope,
-        department_id=department_id,
-    )
+    started_at = perf_counter()
+    response = None
+    try:
+        response = await service.get_university_overview(
+            user=user,
+            timeframe_id=timeframe_id,
+            source_kind=source_kind,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+            scope=scope,
+            department_id=department_id,
+        )
+    finally:
+        _log_latency(
+            request,
+            event='analysis_results.university_overview.completed',
+            started_at=started_at,
+            scope=scope.value,
+            department_id=department_id,
+        )
     if response is None:
         return _not_found_response(
             request,
@@ -1030,17 +1073,29 @@ async def get_university_template_detail(
             message='University template detail only supports the combined evaluator source.',
         )
 
-    response = await service.get_university_template_detail(
-        user=user,
-        timeframe_id=timeframe_id,
-        source_kind=source_kind,
-        school_year_label=school_year_label,
-        semester=semester,
-        assessment_period=assessment_period,
-        scope=scope,
-        department_id=department_id,
-        evaluator_source=evaluator_source,
-    )
+    started_at = perf_counter()
+    response = None
+    try:
+        response = await service.get_university_template_detail(
+            user=user,
+            timeframe_id=timeframe_id,
+            source_kind=source_kind,
+            school_year_label=school_year_label,
+            semester=semester,
+            assessment_period=assessment_period,
+            scope=scope,
+            department_id=department_id,
+            evaluator_source=evaluator_source,
+        )
+    finally:
+        _log_latency(
+            request,
+            event='analysis_results.university_template_detail.completed',
+            started_at=started_at,
+            scope=scope.value,
+            department_id=department_id,
+            evaluator_source=evaluator_source.value,
+        )
     if response is None:
         return _not_found_response(
             request,

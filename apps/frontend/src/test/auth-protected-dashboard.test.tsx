@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { SESSION_QUERY_KEY } from '@/api/auth'
 import { markRememberMeEnabled } from '@/lib/auth-cache'
+import { getRouteSessionSnapshot } from '@/lib/route-session-cache'
 import { createAppRouter } from '@/routes/router'
 import { getTestApiBase } from '@/test/api'
 import { createTestQueryClient } from '@/test/utils'
@@ -119,7 +120,85 @@ describe('Protected dashboard routing', () => {
       { timeout: 5000 },
     )
     await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
+    expect((router.state.location.search as { redirect?: string }).redirect).toBe(
+      '/student/dashboard?view=home',
+    )
     expect(sessionRequests).toBe(1)
+  })
+
+  it('does not mount the protected shell from a stale route-session snapshot after the session expires', async () => {
+    let sessionRequests = 0
+    let profileRequests = 0
+    let preferencesRequests = 0
+    let notificationsRequests = 0
+    server.use(
+      http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
+        sessionRequests += 1
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'stale-route-session',
+          },
+          { status: 401 },
+        )
+      }),
+      http.get(`${API_BASE_URL}/api/v1/auth/me`, () => {
+        profileRequests += 1
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'stale-route-session-profile',
+          },
+          { status: 401 },
+        )
+      }),
+      http.get(`${API_BASE_URL}/api/v1/users/me/preferences`, () => {
+        preferencesRequests += 1
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'stale-route-session-preferences',
+          },
+          { status: 401 },
+        )
+      }),
+      http.get(`${API_BASE_URL}/api/v1/notifications`, () => {
+        notificationsRequests += 1
+        return HttpResponse.json(
+          {
+            error: { code: 'AUTH_NEUTRAL', message: 'Unauthorized' },
+            requestId: 'stale-route-session-notifications',
+          },
+          { status: 401 },
+        )
+      }),
+    )
+
+    const queryClient = createTestQueryClient()
+    const snapshot = getRouteSessionSnapshot(queryClient)
+    snapshot.session = rememberedSession
+    snapshot.sessionAt = Date.now()
+
+    const history = createMemoryHistory({ initialEntries: ['/student/dashboard?view=home'] })
+    const router = createAppRouter(queryClient, { history })
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).toBe('/login')
+      },
+      { timeout: 5000 },
+    )
+    await screen.findByRole('heading', { name: /log in/i }, { timeout: 5000 })
+    expect(sessionRequests).toBe(1)
+    expect(profileRequests).toBe(0)
+    expect(preferencesRequests).toBe(0)
+    expect(notificationsRequests).toBe(0)
   })
 
   it('renders the student dashboard when authenticated', async () => {
@@ -311,7 +390,7 @@ describe('Protected dashboard routing', () => {
     server.use(
       http.get(`${API_BASE_URL}/api/v1/auth/session`, () => {
         callCount += 1
-        if (callCount === 1) {
+        if (callCount <= 2) {
           return HttpResponse.json(rememberedSession, { status: 200 })
         }
         return HttpResponse.json(

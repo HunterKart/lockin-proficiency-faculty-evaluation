@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response, status
@@ -26,6 +28,7 @@ from app.services.evaluations.faculty_directory import (
 )
 
 router = APIRouter(prefix='/faculty-directory', tags=['Faculty Directory'])
+logger = logging.getLogger(__name__)
 
 SessionUser = Annotated[User, Depends(require_session_user)]
 
@@ -46,6 +49,24 @@ def _error_response(request: Request, *, exc: FacultyDirectoryAccessError) -> Re
         code=exc.code,
         message=exc.message,
         request_id=_request_id(request),
+    )
+
+
+def _log_latency(
+    request: Request,
+    *,
+    event: str,
+    started_at: float,
+    **extra: object,
+) -> None:
+    logger.info(
+        event,
+        extra={
+            'request_id': _request_id(request),
+            'path': str(request.url.path),
+            'duration_ms': round((perf_counter() - started_at) * 1000, 2),
+            **extra,
+        },
     )
 
 
@@ -131,6 +152,7 @@ async def get_faculty_directory_detail(
     role_name = await _ensure_faculty_directory_role(request=request, session=session, user=user)
     if isinstance(role_name, Response):
         return role_name
+    started_at = perf_counter()
     try:
         return await service.get_faculty_directory_detail(
             user=user,
@@ -145,6 +167,14 @@ async def get_faculty_directory_detail(
         )
     except FacultyDirectoryAccessError as exc:
         return _error_response(request, exc=exc)
+    finally:
+        _log_latency(
+            request,
+            event='faculty_directory.detail.completed',
+            started_at=started_at,
+            faculty_user_id=faculty_id,
+            timeframe_id=timeframe_id,
+        )
 
 
 @router.post(

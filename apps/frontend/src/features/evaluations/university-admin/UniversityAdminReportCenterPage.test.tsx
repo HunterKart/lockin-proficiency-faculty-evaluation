@@ -247,6 +247,49 @@ describe('UniversityAdminReportCenterPage', () => {
     expect(screen.getByText('2025 - 2026 · 1st Semester · Midterm')).toBeInTheDocument()
   })
 
+  it('clears stale summary preview content while a changed configuration refetches', async () => {
+    const user = userEvent.setup()
+    let releaseStudentsPreview: (() => void) | null = null
+
+    server.use(
+      http.post(apiUrl('/api/v1/reports/summary-preview'), async ({ request }) => {
+        const payload = (await request.json()) as { source?: string }
+        const response = createDefaultReportSummaryPreviewResponse('self')
+        response.identity.value =
+          payload.source === 'students' ? 'Students Preview' : 'Combined Preview'
+
+        if (payload.source === 'students') {
+          await new Promise<void>((resolve) => {
+            releaseStudentsPreview = resolve
+          })
+        }
+
+        return HttpResponse.json(response, { status: 200 })
+      }),
+    )
+
+    render(<UniversityAdminReportCenterPage role="department_head" />)
+
+    await user.click(await screen.findByRole('button', { name: /Summary Report/i }))
+    await user.click(screen.getByRole('radio', { name: 'Self' }))
+    await chooseSelectOption(user, /Academic Year/i, '2025 - 2026')
+    await user.click(screen.getByRole('radio', { name: 'Combined' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    expect(await screen.findByText('Combined Preview')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Back' }))
+    await user.click(screen.getByRole('radio', { name: 'Students' }))
+    await user.click(screen.getByRole('button', { name: 'Review' }))
+
+    expect(await screen.findByText('Loading summary report preview.')).toBeInTheDocument()
+    expect(screen.queryByText('Combined Preview')).not.toBeInTheDocument()
+
+    releaseStudentsPreview?.()
+
+    expect(await screen.findByText('Students Preview')).toBeInTheDocument()
+  })
+
   it('shows the no-reports empty state when the backend reports no available data', async () => {
     server.use(
       http.get(apiUrl('/api/v1/reports/available-timeframes'), () =>

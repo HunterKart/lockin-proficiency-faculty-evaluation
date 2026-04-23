@@ -44,7 +44,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     expect(screen.queryByText(/Showing .* results/i)).not.toBeInTheDocument()
   })
 
-  it('allows report entry without a preselected department and keeps university report sources data-driven', async () => {
+  it('allows report entry without a preselected department and keeps university report sources locked to combined', async () => {
     installAnalysisResultsHandlers()
     mswServer.use(
       http.get(
@@ -92,6 +92,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
           if (searchParams.get('scope') === 'department') {
             return HttpResponse.json(
               createUniversityTemplateDetailResponse({
+                evaluator_source: createDepartmentTemplateDetailResponse().evaluator_source,
                 summary: {
                   ...createDepartmentTemplateDetailResponse().summary,
                 },
@@ -141,17 +142,7 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
     expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toHaveTextContent(
       'Combined',
     )
-
-    await user.click(screen.getByRole('combobox', { name: 'Evaluation Source' }))
-    const studentsOption = await screen.findByRole('option', { name: 'Students' })
-    const departmentHeadOption = screen.getByRole('option', { name: 'Dept. Head' })
-    expect(studentsOption).not.toHaveAttribute('aria-disabled', 'true')
-    expect(departmentHeadOption).not.toHaveAttribute('aria-disabled', 'true')
-
-    await user.click(studentsOption)
-    expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toHaveTextContent(
-      'Students',
-    )
+    expect(screen.getByRole('combobox', { name: 'Evaluation Source' })).toBeDisabled()
   })
 
   it('shows a bottom Generate Report action and forwards the current university report filters to Reports Center', async () => {
@@ -178,5 +169,29 @@ describe('UniversityAdminEvaluationInsightsPage', () => {
       expect(params.get('report_department_name')).toBeNull()
       expect(params.get('report_origin')).toBe('evaluation_result')
     })
+  })
+
+  it('disables Generate Report when the selected template-detail report is empty', async () => {
+    const emptyTemplateDetail = createUniversityTemplateDetailResponse()
+    emptyTemplateDetail.empty_state = {
+      is_empty: true,
+      reason: 'no_results_for_filter',
+    }
+    emptyTemplateDetail.collections.sections = []
+    emptyTemplateDetail.summary.respondents_count = 0
+    installAnalysisResultsHandlers({
+      universityTemplateDetail: emptyTemplateDetail,
+    })
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<UniversityAdminEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+
+    expect(
+      await screen.findByText('No template-based university report is available yet'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Report' })).toBeDisabled()
   })
 })

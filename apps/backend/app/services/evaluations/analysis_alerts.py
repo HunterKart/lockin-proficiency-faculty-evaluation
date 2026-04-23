@@ -25,9 +25,28 @@ from app.services.queue.core import EmailEnqueueError, enqueue_email_job
 
 logger = logging.getLogger(__name__)
 
+ANALYSIS_RUN_QUEUED_NOTIFICATION = 'EVALUATION_ANALYSIS_RUN_QUEUED'
+ANALYSIS_RUN_STARTED_NOTIFICATION = 'EVALUATION_ANALYSIS_RUN_STARTED'
+ANALYSIS_RUN_COMPLETED_NOTIFICATION = 'EVALUATION_ANALYSIS_RUN_COMPLETED'
 ANALYSIS_RUN_FAILED_NOTIFICATION = 'EVALUATION_ANALYSIS_RUN_FAILED'
 ANALYSIS_RUN_COMPLETED_PARTIAL_NOTIFICATION = 'EVALUATION_ANALYSIS_RUN_COMPLETED_PARTIAL'
 ANALYSIS_RESULTS_AVAILABLE_NOTIFICATION = 'EVALUATION_ANALYSIS_RESULTS_AVAILABLE'
+
+_RUN_STATUS_NOTIFICATION_ACTIONS = {
+    AnalysisRunStatus.PENDING: ANALYSIS_RUN_QUEUED_NOTIFICATION,
+    AnalysisRunStatus.IN_PROGRESS: ANALYSIS_RUN_STARTED_NOTIFICATION,
+    AnalysisRunStatus.COMPLETED: ANALYSIS_RUN_COMPLETED_NOTIFICATION,
+    AnalysisRunStatus.COMPLETED_PARTIAL: ANALYSIS_RUN_COMPLETED_PARTIAL_NOTIFICATION,
+    AnalysisRunStatus.FAILED: ANALYSIS_RUN_FAILED_NOTIFICATION,
+}
+
+_RUN_STATUS_LABELS = {
+    AnalysisRunStatus.PENDING: 'queued',
+    AnalysisRunStatus.IN_PROGRESS: 'started',
+    AnalysisRunStatus.COMPLETED: 'completed',
+    AnalysisRunStatus.COMPLETED_PARTIAL: 'completed with partial results',
+    AnalysisRunStatus.FAILED: 'failed',
+}
 
 _RECIPIENT_PRIORITY = {
     'Faculty': 1,
@@ -92,6 +111,12 @@ def _assessment_period_label(period: EvaluationPeriod) -> str:
 
 
 def _build_subject(*, run: EvaluationAnalysisRun) -> str:
+    if run.status is AnalysisRunStatus.PENDING:
+        return 'Evaluation analysis run queued'
+    if run.status is AnalysisRunStatus.IN_PROGRESS:
+        return 'Evaluation analysis run started'
+    if run.status is AnalysisRunStatus.COMPLETED:
+        return 'Evaluation analysis run completed'
     if run.status is AnalysisRunStatus.FAILED:
         return 'Evaluation analysis run failed'
     return 'Evaluation analysis run completed with partial results'
@@ -132,6 +157,16 @@ def _build_content(*, run: EvaluationAnalysisRun) -> str:
     school_year_label = _run_school_year_label(run=run)
     semester = _run_semester_label(run=run)
     assessment_period = _run_assessment_period_label(run=run)
+    status_label = _RUN_STATUS_LABELS.get(run.status, run.status.value.replace('_', ' '))
+    if run.status in {
+        AnalysisRunStatus.PENDING,
+        AnalysisRunStatus.IN_PROGRESS,
+        AnalysisRunStatus.COMPLETED,
+    }:
+        return (
+            f'{assessment_period} evaluation analysis for {school_year_label} · {semester} '
+            f'{status_label} on run #{run.id}.'
+        )
     batch_failed_count = sum(
         1
         for batch in run.batches
@@ -173,6 +208,20 @@ def _results_available_metadata(*, run: EvaluationAnalysisRun) -> dict[str, str]
         'completedAt': completed_at,
         'eventKey': f'results_available:{target_id}:{completed_at}',
         'targetKind': 'analysis_results',
+    }
+
+
+def _run_alert_metadata(*, run: EvaluationAnalysisRun, action_type: str) -> dict[str, str]:
+    status_at = run.completed_at or run.started_at or run.triggered_at
+    status_at_key = status_at.isoformat() if status_at is not None else f'run-{run.id}'
+    return {
+        'periodId': '' if run.period_id is None else str(run.period_id),
+        'timeframeId': str(run.timeframe_id),
+        'runId': str(run.id),
+        'status': run.status.value,
+        'statusAt': status_at_key,
+        'eventKey': f'analysis_run:{run.id}:{action_type}:{status_at_key}',
+        'targetKind': 'analysis_run',
     }
 
 
@@ -354,10 +403,8 @@ class AnalysisRunAlertService(BaseEvaluationService):
                 created_notification_count=0,
                 email_payloads=(),
             )
-        if run.status not in {
-            AnalysisRunStatus.FAILED,
-            AnalysisRunStatus.COMPLETED_PARTIAL,
-        }:
+        action_type = _RUN_STATUS_NOTIFICATION_ACTIONS.get(run.status)
+        if action_type is None:
             return AnalysisRunAlertDispatchResult(
                 action_type=None,
                 content=None,
@@ -365,13 +412,9 @@ class AnalysisRunAlertService(BaseEvaluationService):
                 email_payloads=(),
             )
 
-        action_type = (
-            ANALYSIS_RUN_FAILED_NOTIFICATION
-            if run.status is AnalysisRunStatus.FAILED
-            else ANALYSIS_RUN_COMPLETED_PARTIAL_NOTIFICATION
-        )
         university_id = _run_university_id(run=run)
         recipients = await self._load_recipients(university_id=university_id)
+        metadata = _run_alert_metadata(run=run, action_type=action_type)
         if not recipients:
             return AnalysisRunAlertDispatchResult(
                 action_type=action_type,
@@ -382,11 +425,23 @@ class AnalysisRunAlertService(BaseEvaluationService):
 
         subject = _build_subject(run=run)
         content = _build_content(run=run)
+        recipient_ids = [recipient.id for recipient in recipients]
+        existing_recipient_ids = await self._existing_recipient_ids_for_event(
+            recipient_ids=recipient_ids,
+            action_type=action_type,
+            event_key=metadata['eventKey'],
+        )
         created_count = 0
         email_payloads: list[AnalysisRunAlertEmailPayload] = []
         for recipient in recipients:
+            if recipient.id in existing_recipient_ids:
+                continue
+
             delivery_methods = ['IN_APP']
-            if recipient.email:
+            if recipient.email and run.status in {
+                AnalysisRunStatus.FAILED,
+                AnalysisRunStatus.COMPLETED_PARTIAL,
+            }:
                 delivery_methods.append('EMAIL')
                 email_payloads.append(
                     AnalysisRunAlertEmailPayload(
@@ -407,6 +462,7 @@ class AnalysisRunAlertService(BaseEvaluationService):
                     action_type=action_type,
                     content=content,
                     delivery_methods=delivery_methods,
+                    metadata_=dict(metadata),
                 )
             )
             created_count += 1
@@ -587,9 +643,12 @@ EvaluationAnalysisAlertService = AnalysisRunAlertService
 
 
 __all__ = [
+    'ANALYSIS_RUN_COMPLETED_NOTIFICATION',
     'ANALYSIS_RESULTS_AVAILABLE_NOTIFICATION',
     'ANALYSIS_RUN_COMPLETED_PARTIAL_NOTIFICATION',
     'ANALYSIS_RUN_FAILED_NOTIFICATION',
+    'ANALYSIS_RUN_QUEUED_NOTIFICATION',
+    'ANALYSIS_RUN_STARTED_NOTIFICATION',
     'EvaluationAnalysisAlertService',
     'AnalysisRunAlertDispatchResult',
     'AnalysisRunAlertService',

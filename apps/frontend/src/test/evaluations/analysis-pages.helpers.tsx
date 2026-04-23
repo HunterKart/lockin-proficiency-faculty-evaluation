@@ -1096,7 +1096,7 @@ export function createUniversityTemplateDetailResponse(
     period: createFacultySummaryResponse().period,
     evaluator_source: {
       selected: 'combined',
-      available: ['combined', 'student', 'department_head'],
+      available: ['combined'],
     },
     incomplete_result_warning: {
       has_warning: false,

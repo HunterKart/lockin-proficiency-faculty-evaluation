@@ -8,10 +8,11 @@ from decimal import Decimal
 
 import app.api.v1.endpoints.evaluations_ai_suggestions as ai_suggestions_endpoint_module
 import app.api.v1.endpoints.evaluations_analysis_results as analysis_results_endpoint_module
+import app.api.v1.endpoints.faculty_directory as faculty_directory_endpoint_module
 import app.api.v1.endpoints.reports as reports_endpoint_module
 import pytest
 from app.main import app
-from app.models.academic import SchoolTerm, SchoolYear
+from app.models.academic import SchoolTerm, SchoolYear, Subject
 from app.models.evaluations import (
     EvaluationPeriodTemplate,
     EvaluationSubmissionItem,
@@ -47,6 +48,7 @@ from app.models.evaluations_analysis import (
 )
 from app.models.historical_evaluations import (
     HistoricalEvaluationArchive,
+    HistoricalEvaluationRecord,
     HistoricalEvaluationSourceKind,
 )
 from app.models.role import Role, RoleName
@@ -65,7 +67,7 @@ from app.services.evaluations.ai_suggestions import (
     DepartmentHeadAISuggestionsService,
     FacultyAISuggestionsService,
 )
-from httpx import AsyncClient
+from httpx import ASGITransport, AsyncClient
 from openpyxl import load_workbook
 from pypdf import PdfReader
 from sqlalchemy import func, select
@@ -185,6 +187,70 @@ async def _create_historical_timeframe_run(
     db_session.add(run)
     await db_session.flush()
     return run
+
+
+async def _seed_historical_subject_options_run(
+    db_session: AsyncSession,
+    *,
+    analysis_result_seed: ResultApiSeed,
+    archive_fingerprint: str,
+) -> int:
+    run = await _create_historical_timeframe_run(
+        db_session,
+        university_id=analysis_result_seed.university.id,
+        template_period_id=analysis_result_seed.completed_period_id,
+        created_by_user_id=analysis_result_seed.admin_context.user.id,
+        archive_fingerprint=archive_fingerprint,
+        academic_year_label='AY 2024 - 2025',
+        semester_label='2nd Semester',
+        assessment_period='Final',
+    )
+    timeframe = await db_session.get(EvaluationAnalysisTimeframe, run.timeframe_id)
+    assert timeframe is not None
+    assert timeframe.source_archive_id is not None
+    archive = await db_session.get(HistoricalEvaluationArchive, timeframe.source_archive_id)
+    assert archive is not None
+    subject = await db_session.scalar(
+        select(Subject).where(
+            Subject.subject_name_abbreviated == f'SH-{analysis_result_seed.completed_period_id}'
+        )
+    )
+    assert subject is not None
+
+    for row_number, subject_title in (
+        (1, 'Historical Shared Result Subject'),
+        (2, 'Historical Shared Result Subject Variant'),
+    ):
+        db_session.add(
+            HistoricalEvaluationRecord(
+                archive_id=archive.id,
+                source_row_number=row_number,
+                faculty_school_id=analysis_result_seed.faculty_context.user.school_id,
+                faculty_first_name=analysis_result_seed.faculty_context.user.first_name,
+                faculty_last_name=analysis_result_seed.faculty_context.user.last_name,
+                subject_title=subject_title,
+                department_label='Result Analytics',
+                resolved_department_label='Result Analytics',
+                registered_on=datetime(2025, 4, row_number, 8, 0, 0),
+                raw_row_json={'row': row_number, 'archive': archive_fingerprint},
+                faculty_user_id=analysis_result_seed.faculty_context.user.id,
+                subject_id=subject.id,
+                department_id=analysis_result_seed.department_id,
+            )
+        )
+
+    archive.row_count = 2
+    db_session.add(
+        EvaluationFacultyResult(
+            run_id=run.id,
+            period_id=None,
+            faculty_id=analysis_result_seed.faculty_context.user.id,
+            overall_score=Decimal('4.2500'),
+            score_composition=AnalysisScoreComposition.SINGLE_SOURCE_STUDENT,
+        )
+    )
+    await db_session.commit()
+    return int(timeframe.id)
 
 
 @dataclass(slots=True)
@@ -1387,6 +1453,18 @@ async def test_records_and_dashboard_endpoints_return_role_scoped_contracts(
     ]
     assert university_dashboard_body['summary']['response_count'] == 2
 
+    university_overview = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/overview',
+        params={'timeframe_id': analysis_result_seed.completed_timeframe_id},
+    )
+    assert university_overview.status_code == 200, university_overview.text
+    assert university_overview.json()['available_departments'] == [
+        {
+            'department_id': analysis_result_seed.faculty_context.user.department_id,
+            'department_name': 'Result Analytics',
+        }
+    ]
+
 
 @pytest.mark.asyncio
 async def test_faculty_directory_list_is_scoped_and_uses_latest_period_ordering(
@@ -1499,6 +1577,35 @@ async def test_faculty_directory_detail_reuses_template_detail_contract(
 
 
 @pytest.mark.asyncio
+async def test_historical_faculty_directory_detail_loads_subject_options_without_duplicate_rows(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    historical_timeframe_id = await _seed_historical_subject_options_run(
+        db_session,
+        analysis_result_seed=analysis_result_seed,
+        archive_fingerprint='historical-faculty-directory-subjects',
+    )
+
+    await login_admin(api_client, analysis_result_seed.admin_context)
+    response = await api_client.get(
+        f'/api/v1/faculty-directory/{analysis_result_seed.faculty_context.user.id}',
+        params={
+            'timeframe_id': historical_timeframe_id,
+            'evaluation_source': 'student',
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert len(body['filter_options']['subjects']) == 1
+    assert body['filter_options']['subjects'][0]['subject_code'] == (
+        f'SH-{analysis_result_seed.completed_period_id}'
+    )
+
+
+@pytest.mark.asyncio
 async def test_faculty_directory_generate_report_context_requires_same_user_for_resolution(
     api_client: AsyncClient,
     analysis_result_seed: ResultApiSeed,
@@ -1535,6 +1642,42 @@ async def test_faculty_directory_generate_report_context_requires_same_user_for_
         params={'token': handoff_body['report_context_token']},
     )
     assert forbidden_response.status_code == 403, forbidden_response.text
+
+
+@pytest.mark.asyncio
+async def test_faculty_directory_generate_report_context_rejects_empty_template_detail(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_admin(api_client, analysis_result_seed.admin_context)
+
+    detail_response = await api_client.get(
+        f'/api/v1/faculty-directory/{analysis_result_seed.faculty_context.user.id}',
+        params={
+            'timeframe_id': analysis_result_seed.single_source_timeframe_id,
+            'evaluation_source': 'department_head',
+        },
+    )
+    assert detail_response.status_code == 200, detail_response.text
+    assert detail_response.json()['report']['empty_state'] == {
+        'is_empty': True,
+        'reason': 'no_results_for_filter',
+    }
+
+    handoff_response = await api_client.post(
+        f'/api/v1/faculty-directory/{analysis_result_seed.faculty_context.user.id}/generate-report-context',
+        json={
+            'timeframe_id': analysis_result_seed.single_source_timeframe_id,
+            'evaluation_source': 'department_head',
+        },
+    )
+
+    assert handoff_response.status_code == 409, handoff_response.text
+    assert handoff_response.json()['error'] == {
+        'code': 'FACULTY_DIRECTORY_REPORT_UNAVAILABLE',
+        'message': 'No template-based report is available for the selected faculty filters yet.',
+        'meta': None,
+    }
 
 
 @pytest.mark.asyncio
@@ -1589,6 +1732,44 @@ async def test_reports_availability_endpoints_use_live_scope_data(
         department['label'] == 'Result Analytics' and department['available'] is True
         for department in departments_body['departments']
     )
+
+
+@pytest.mark.asyncio
+async def test_reports_available_subjects_support_historical_self_scope(
+    api_client: AsyncClient,
+    db_session: AsyncSession,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await _seed_historical_subject_options_run(
+        db_session,
+        analysis_result_seed=analysis_result_seed,
+        archive_fingerprint='historical-reports-subjects',
+    )
+
+    await login_context(api_client, analysis_result_seed.faculty_context)
+    response = await api_client.get(
+        '/api/v1/reports/available-subjects',
+        params={
+            'academic_year': '2024-2025',
+            'semester': 'second-semester',
+            'period': 'final',
+            'source': 'students',
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body['subjects'] == [
+        {
+            'value': f'SH-{analysis_result_seed.completed_period_id}',
+            'label': (
+                f'SH-{analysis_result_seed.completed_period_id}'
+                f' · Shared Result Subject {analysis_result_seed.completed_period_id}'
+            ),
+            'code': f'SH-{analysis_result_seed.completed_period_id}',
+            'name': f'Shared Result Subject {analysis_result_seed.completed_period_id}',
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -1932,6 +2113,28 @@ async def test_overview_and_template_detail_use_text_value_and_hide_author_ident
 
 
 @pytest.mark.asyncio
+async def test_university_template_detail_advertises_combined_only_source(
+    api_client: AsyncClient,
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    await login_admin(api_client, analysis_result_seed.admin_context)
+
+    response = await api_client.get(
+        '/api/v1/evaluations/analysis/results/university/template-detail',
+        params={
+            'timeframe_id': analysis_result_seed.completed_timeframe_id,
+            'evaluator_source': 'combined',
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()['evaluator_source'] == {
+        'selected': 'combined',
+        'available': ['combined'],
+    }
+
+
+@pytest.mark.asyncio
 async def test_new_endpoint_scope_and_validation_failures_are_explicit(
     api_client: AsyncClient,
     analysis_result_seed: ResultApiSeed,
@@ -2036,6 +2239,43 @@ async def test_result_query_failure_paths_are_explicit(
     )
     assert disabled.status_code == 404, disabled.text
     assert disabled.json()['error']['code'] == 'ANALYSIS_PIPELINE_DISABLED'
+
+
+@pytest.mark.asyncio
+async def test_unexpected_results_failures_return_request_traced_json_envelope(
+    analysis_result_seed: ResultApiSeed,
+) -> None:
+    class _ExplodingFacultyDirectoryService:
+        async def get_faculty_directory_detail(self, **kwargs):
+            del kwargs
+            raise RuntimeError('boom')
+
+    app.dependency_overrides[faculty_directory_endpoint_module.get_faculty_directory_service] = (
+        lambda: _ExplodingFacultyDirectoryService()
+    )
+    try:
+        transport = ASGITransport(app=app, raise_app_exceptions=False)
+        async with AsyncClient(
+            transport=transport,
+            base_url='https://testserver',
+        ) as api_client:
+            await login_admin(api_client, analysis_result_seed.admin_context)
+            response = await api_client.get(
+                f'/api/v1/faculty-directory/{analysis_result_seed.faculty_context.user.id}'
+            )
+    finally:
+        app.dependency_overrides.pop(
+            faculty_directory_endpoint_module.get_faculty_directory_service,
+            None,
+        )
+
+    assert response.status_code == 500, response.text
+    body = response.json()
+    assert body['error']['code'] == 'INTERNAL_SERVER_ERROR'
+    assert (
+        body['error']['message'] == 'An unexpected server error occurred. Please try again later.'
+    )
+    assert body['requestId']
 
 
 @pytest.mark.asyncio

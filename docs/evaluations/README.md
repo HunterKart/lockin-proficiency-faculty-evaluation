@@ -205,6 +205,8 @@ This document is the surviving operational note for assigned-template behavior. 
 - AI Suggestions is live for Faculty and Department Head.
 - The default route surface is a saved-runs list, not a generate-only placeholder.
 - Successful non-empty generations are persisted as immutable saved snapshots.
+- Generation supports exact period selection plus academic-year and academic-year-plus-semester rollups.
+- Mixed-form rollups remain allowed and surface an explicit selection notice when detailed breakdowns are unavailable.
 - Duplicate filter submissions are blocked with an explicit confirmation flow before regeneration.
 - Generate endpoints are rate-limited through `AI_SUGGESTIONS_GENERATE_RATE_LIMIT`.
 - Saved runs support:

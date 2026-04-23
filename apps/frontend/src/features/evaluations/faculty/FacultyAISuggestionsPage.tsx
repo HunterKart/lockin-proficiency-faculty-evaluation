@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useMemo, useState, type JSX } from 'react'
+import { useEffect, useMemo, useState, type JSX } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useRouter, useRouterState } from '@tanstack/react-router'
 import { Archive, Download, Eye, LoaderCircle, Sparkles, Trash2, TriangleAlert } from 'lucide-react'
@@ -11,7 +11,10 @@ import type {
   FacultyAISuggestionsGenerateResponse,
   FacultyAISuggestionsReadinessResponse,
 } from '@/api/evaluations/ai-suggestions'
-import type { AnalysisResultEvaluatorSource, FacultyRecordItem } from '@/api/evaluations/analysis'
+import type {
+  AnalysisResultEmptyReason,
+  AnalysisResultEvaluatorSource,
+} from '@/api/evaluations/analysis'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
 import { PageTableFillerRows, PageTableMessageRow } from '@/components/common/page-table'
 import { TablePagination, type TablePaginationState } from '@/components/common/TablePagination'
@@ -39,6 +42,11 @@ import { triggerBlobDownload } from '@/features/evaluations/admin/download-utils
 import { AISuggestionsSavedRunDetailPanel } from '@/features/evaluations/shared/AISuggestionsSavedRunDetail'
 import { resolveAnalysisErrorMessage } from '@/features/evaluations/shared/analysis-contract'
 import {
+  buildDashboardAcademicYearOptionsFromFilters,
+  buildDashboardAssessmentOptionsFromFilters,
+  buildDashboardSemesterOptionsFromFilters,
+} from '@/features/evaluations/shared/analysis-dashboard-periods'
+import {
   dashboardControlBarContainerClassName,
   dashboardEnabledTriggerClassName,
   dashboardFilterLabelClassName,
@@ -59,7 +67,7 @@ import {
 import { parseApiError } from '@/lib/api-error'
 import { cn } from '@/lib/utils'
 
-type TimeMode = 'current_period' | 'specific_period'
+type TimeMode = 'current_period' | 'custom_filters'
 type EvaluatorSourceValue = 'combined' | 'student' | 'department_head'
 type AISuggestionsMode = 'list' | 'generate' | 'detail'
 
@@ -96,44 +104,17 @@ function formatAcademicYearLabel(label: string | null | undefined): string {
 function formatShortPeriodLabel(assessmentPeriod: string | null | undefined): string {
   const normalized = assessmentPeriod?.trim().toLowerCase()
   if (!normalized) {
-    return '—'
+    return ''
   }
   return normalized.charAt(0).toUpperCase() + normalized.slice(1)
 }
 
-function buildAcademicYearOptions(records: FacultyRecordItem[]): SelectFieldOption[] {
-  return Array.from(
-    new Set(records.map((record) => record.period.school_year_label).filter(Boolean)),
-  ).map((label) => ({ value: label as string, label: label as string }))
-}
-
-function buildSemesterOptions(
-  records: FacultyRecordItem[],
-  academicYear: string,
-): SelectFieldOption[] {
-  return Array.from(
-    new Set(
-      records
-        .filter((record) => !academicYear || record.period.school_year_label === academicYear)
-        .map((record) => record.period.semester)
-        .filter(Boolean),
-    ),
-  ).map((label) => ({ value: label as string, label: label as string }))
-}
-
-function buildAssessmentPeriodOptions(
-  records: FacultyRecordItem[],
-  academicYear: string,
-  semester: string,
-): SelectFieldOption[] {
-  return records
-    .filter((record) => !academicYear || record.period.school_year_label === academicYear)
-    .filter((record) => !semester || record.period.semester === semester)
-    .filter((record) => record.period.timeframe_id != null || record.period.period_id != null)
-    .map((record) => ({
-      value: String(record.period.timeframe_id ?? record.period.period_id),
-      label: formatShortPeriodLabel(record.period.assessment_period),
-    }))
+function toAssessmentPeriod(
+  assessmentPeriod: string | null | undefined,
+): 'midterm' | 'final' | undefined {
+  return assessmentPeriod === 'midterm' || assessmentPeriod === 'final'
+    ? assessmentPeriod
+    : undefined
 }
 
 function buildErrorMessage(error: unknown): string {
@@ -152,7 +133,9 @@ function buildEmptyStateMessage(
 ): string {
   const reason = result?.empty_state.reason
   if (reason === 'no_completed_run') {
-    return 'No completed analysis run is available for the selected period yet.'
+    return timeMode === 'current_period'
+      ? 'No completed analysis run is available for the current period yet.'
+      : 'No completed analysis run is available for the selected filters yet.'
   }
   if (reason === 'no_results_for_filter') {
     return 'No analyzed comment evidence is available for the selected evaluator source or subject yet.'
@@ -160,9 +143,22 @@ function buildEmptyStateMessage(
   if (reason === 'no_scope_results') {
     return timeMode === 'current_period'
       ? 'Your current period does not have analyzed comment results available yet.'
-      : 'The selected period or subject does not have analyzed comment results available yet.'
+      : 'The selected filters or subject do not have analyzed comment results available yet.'
   }
-  return 'Select a period, subject, and evaluation source, then generate AI Suggestions to save a coaching-focused run.'
+  return 'Select filters, subject, and evaluation source, then generate AI Suggestions to save a coaching-focused run.'
+}
+
+function buildGenerateEntryMessage(reason: AnalysisResultEmptyReason | null): string {
+  if (reason === 'no_completed_run') {
+    return 'Generate Suggestions unlocks after a completed evaluation analysis period is available.'
+  }
+  if (reason === 'no_scope_results') {
+    return 'Generate Suggestions unlocks after analyzed evaluation results are available for your scope.'
+  }
+  if (reason === 'no_results_for_filter') {
+    return 'Generate Suggestions unlocks after analyzed evaluation results are available for at least one period.'
+  }
+  return 'Generate Suggestions unlocks after at least one analyzed evaluation period is available.'
 }
 
 function EmptyState({ title, message }: { title: string; message: string }): JSX.Element {
@@ -208,10 +204,14 @@ function buildAcademicTermLabel(run: AISuggestionSavedRunSummary): string {
 
   return [
     formatAcademicYearLabel(run.period.school_year_label),
-    run.period.semester ?? '—',
+    run.period.semester,
     formatShortPeriodLabel(run.period.assessment_period),
     subjectLabel,
-  ].join(' · ')
+  ]
+    .filter(
+      (segment): segment is string => typeof segment === 'string' && segment.trim().length > 0,
+    )
+    .join(' · ')
 }
 
 function normalizeRouteSearch(
@@ -275,7 +275,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
   const [timeMode, setTimeMode] = useState<TimeMode>('current_period')
   const [academicYear, setAcademicYear] = useState('')
   const [semester, setSemester] = useState('')
-  const [specificPeriodId, setSpecificPeriodId] = useState('')
+  const [assessmentPeriod, setAssessmentPeriod] = useState('')
   const [subjectValue, setSubjectValue] = useState(OVERALL_SUBJECT_VALUE)
   const [evaluatorSource, setEvaluatorSource] = useState<EvaluatorSourceValue>('combined')
   const [emptyResult, setEmptyResult] = useState<FacultyAISuggestionsGenerateResponse | null>(null)
@@ -299,24 +299,61 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     useFacultyAISuggestionRunMutations()
 
   const records = useMemo(() => recordsQuery.data?.records ?? [], [recordsQuery.data?.records])
+  const recordsLoading = recordsQuery.isPending && !recordsQuery.data
+  const canOpenGenerate =
+    !recordsLoading &&
+    !recordsQuery.isError &&
+    !recordsQuery.data?.empty_state?.is_empty &&
+    records.length > 0
+  const generateEntryMessage = recordsLoading
+    ? 'Checking available evaluation periods…'
+    : recordsQuery.isError
+      ? 'Generate Suggestions is unavailable until evaluation periods can be loaded.'
+      : canOpenGenerate
+        ? null
+        : buildGenerateEntryMessage(recordsQuery.data?.empty_state?.reason ?? null)
+  const recordFilters = recordsQuery.data?.filters
   const latestRecord = records[0] ?? null
-  const activeRecord =
-    timeMode === 'current_period'
-      ? latestRecord
-      : (records.find(
-          (record) =>
-            String(record.period.timeframe_id ?? record.period.period_id) === specificPeriodId,
-        ) ?? null)
+  const activeRecord = timeMode === 'current_period' ? latestRecord : null
   const activePeriodId = activeRecord?.period.period_id ?? null
   const activeTimeframeId = activeRecord?.period.timeframe_id ?? null
+  const currentSourceKind = activeRecord?.period.source_kind ?? undefined
+  const currentSchoolYearLabel = activeRecord?.period.school_year_label ?? undefined
+  const currentSemester = activeRecord?.period.semester ?? undefined
+  const currentAssessmentPeriod = toAssessmentPeriod(activeRecord?.period.assessment_period)
+  const customFiltersReady = timeMode === 'custom_filters' && academicYear.length > 0
+  const subjectSelectionEnabled =
+    timeMode === 'current_period'
+      ? activePeriodId != null || activeTimeframeId != null
+      : customFiltersReady
 
   const templateDetailQuery = useQuery({
     ...facultyAnalysisTemplateDetailQueryOptions({
-      timeframeId: activeTimeframeId ?? 0,
+      timeframeId: timeMode === 'current_period' ? (activeTimeframeId ?? undefined) : undefined,
+      sourceKind:
+        timeMode === 'current_period' && activeTimeframeId == null ? currentSourceKind : undefined,
+      schoolYearLabel:
+        timeMode === 'current_period'
+          ? activeTimeframeId == null
+            ? currentSchoolYearLabel
+            : undefined
+          : academicYear || undefined,
+      semester:
+        timeMode === 'current_period'
+          ? activeTimeframeId == null
+            ? currentSemester
+            : undefined
+          : semester || undefined,
+      assessmentPeriod:
+        timeMode === 'current_period'
+          ? activeTimeframeId == null
+            ? currentAssessmentPeriod
+            : undefined
+          : toAssessmentPeriod(assessmentPeriod),
       evaluatorSource: evaluatorSource,
       subjectId: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
     }),
-    enabled: mode === 'generate' && activeTimeframeId != null,
+    enabled: mode === 'generate' && subjectSelectionEnabled,
   })
   const listQuery = useQuery(
     facultyAISuggestionRunsQueryOptions({
@@ -330,14 +367,17 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     enabled: mode === 'detail' && selectedRunId != null,
   })
 
-  const academicYearOptions = useMemo(() => buildAcademicYearOptions(records), [records])
+  const academicYearOptions = useMemo(
+    () => buildDashboardAcademicYearOptionsFromFilters(recordFilters),
+    [recordFilters],
+  )
   const semesterOptions = useMemo(
-    () => buildSemesterOptions(records, academicYear),
-    [records, academicYear],
+    () => buildDashboardSemesterOptionsFromFilters(recordFilters),
+    [recordFilters],
   )
   const periodOptions = useMemo(
-    () => buildAssessmentPeriodOptions(records, academicYear, semester),
-    [records, academicYear, semester],
+    () => buildDashboardAssessmentOptionsFromFilters(recordFilters),
+    [recordFilters],
   )
   const subjectOptions = useMemo<SelectFieldOption[]>(
     () => [
@@ -367,14 +407,25 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     ],
   )
   const readinessEnabled =
-    mode === 'generate' && (activePeriodId != null || activeTimeframeId != null)
+    mode === 'generate' &&
+    (timeMode === 'current_period'
+      ? activePeriodId != null || activeTimeframeId != null
+      : academicYear.length > 0)
   const readinessQuery = useFacultyAISuggestionReadiness(
-    {
-      period_id: activePeriodId ?? undefined,
-      timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
-      subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
-      evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
-    },
+    timeMode === 'current_period'
+      ? {
+          period_id: activePeriodId ?? undefined,
+          timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
+          subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+          evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+        }
+      : {
+          school_year_label: academicYear || undefined,
+          semester: semester || undefined,
+          assessment_period: assessmentPeriod || undefined,
+          subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+          evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+        },
     readinessEnabled,
   )
   const readinessResponse = readinessQuery.data ?? null
@@ -402,6 +453,13 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     }
   }, [evaluatorSource, evaluatorSourceOptions])
 
+  useEffect(() => {
+    const validValues = new Set(subjectOptions.map((option) => option.value))
+    if (!validValues.has(subjectValue)) {
+      setSubjectValue(OVERALL_SUBJECT_VALUE)
+    }
+  }, [subjectOptions, subjectValue])
+
   const updateRouteSearch = (updates: Partial<FacultyAISuggestionsRouteSearch>, replace = true) => {
     const nextSearch = normalizeRouteSearch({
       ...routeSearch,
@@ -420,16 +478,14 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     })
   }
 
-  const resetGenerateState = useEffectEvent(() => {
-    setEmptyResult(null)
-    generateMutation.reset()
-  })
+  const resetGenerateMutation = generateMutation.reset
 
   useEffect(() => {
     if (mode !== 'generate') {
-      resetGenerateState()
+      setEmptyResult(null)
+      resetGenerateMutation()
     }
-  }, [mode, resetGenerateState])
+  }, [mode, resetGenerateMutation])
 
   const canGenerate =
     !generateMutation.isPending &&
@@ -438,6 +494,8 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     !readinessQuery.isFetching &&
     !readinessQuery.isError &&
     !readinessResponse?.empty_state.is_empty
+  const selectionNotice =
+    emptyResult?.period.rollup_notice_message ?? readinessResponse?.period.rollup_notice_message
 
   const readinessMessage = !readinessEnabled
     ? null
@@ -452,16 +510,26 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
   async function submitGeneration(
     overrides: Partial<FacultyAISuggestionsGeneratePayload> = {},
   ): Promise<void> {
-    if (!canGenerate || (activePeriodId == null && activeTimeframeId == null)) {
+    if (!canGenerate) {
       return
     }
-    const payload: FacultyAISuggestionsGeneratePayload = {
-      period_id: activePeriodId ?? undefined,
-      timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
-      subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
-      evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
-      ...overrides,
-    }
+    const payload: FacultyAISuggestionsGeneratePayload =
+      timeMode === 'current_period'
+        ? {
+            period_id: activePeriodId ?? undefined,
+            timeframe_id: activePeriodId == null ? (activeTimeframeId ?? undefined) : undefined,
+            subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+            evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+            ...overrides,
+          }
+        : {
+            school_year_label: academicYear || undefined,
+            semester: semester || undefined,
+            assessment_period: assessmentPeriod || undefined,
+            subject_id: subjectValue === OVERALL_SUBJECT_VALUE ? undefined : Number(subjectValue),
+            evaluator_source: evaluatorSource as AnalysisResultEvaluatorSource,
+            ...overrides,
+          }
     setPendingPayload(payload)
     setDuplicateConflict(null)
     try {
@@ -718,9 +786,14 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
     const latestRecordLine = latestRecord?.period
       ? [
           formatAcademicYearLabel(latestRecord.period.school_year_label),
-          latestRecord.period.semester ?? '—',
+          latestRecord.period.semester,
           formatShortPeriodLabel(latestRecord.period.assessment_period),
-        ].join(' · ')
+        ]
+          .filter(
+            (segment): segment is string =>
+              typeof segment === 'string' && segment.trim().length > 0,
+          )
+          .join(' · ')
       : 'No completed analysis run available yet.'
 
     return (
@@ -732,7 +805,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                 {(
                   [
                     { value: 'current_period', label: 'Current Period' },
-                    { value: 'specific_period', label: 'Specific Period' },
+                    { value: 'custom_filters', label: 'Custom Filters' },
                   ] as const
                 ).map((option) => {
                   const selected = timeMode === option.value
@@ -767,7 +840,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                       onValueChange={(value) => {
                         setAcademicYear(value)
                         setSemester('')
-                        setSpecificPeriodId('')
+                        setAssessmentPeriod('')
                       }}
                       options={academicYearOptions}
                     />
@@ -776,15 +849,15 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                       value={semester}
                       onValueChange={(value) => {
                         setSemester(value)
-                        setSpecificPeriodId('')
+                        setAssessmentPeriod('')
                       }}
                       options={semesterOptions}
                       disabled={!academicYear}
                     />
                     <SelectField
                       label="Period"
-                      value={specificPeriodId}
-                      onValueChange={setSpecificPeriodId}
+                      value={assessmentPeriod}
+                      onValueChange={setAssessmentPeriod}
                       options={periodOptions}
                       disabled={!semester}
                     />
@@ -793,7 +866,7 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                       value={subjectValue}
                       onValueChange={setSubjectValue}
                       options={subjectOptions}
-                      disabled={activePeriodId == null}
+                      disabled={!subjectSelectionEnabled}
                     />
                   </div>
                 </div>
@@ -845,6 +918,9 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
                   >
                     {readinessMessage}
                   </p>
+                ) : null}
+                {selectionNotice ? (
+                  <p className="max-w-md text-sm leading-6 text-amber-800">{selectionNotice}</p>
                 ) : null}
               </div>
             </div>
@@ -908,21 +984,34 @@ export default function FacultyAISuggestionsPage(): JSX.Element {
         description="Save, review, archive, and export AI-generated coaching suggestions grounded in analyzed evaluation feedback."
         actions={
           mode === 'list' ? (
-            <Button
-              type="button"
-              onClick={() =>
-                updateRouteSearch(
-                  {
-                    aiSuggestionsMode: 'generate',
-                    aiSuggestionId: undefined,
-                  },
-                  false,
-                )
-              }
-            >
-              <Sparkles className="size-4" aria-hidden="true" />
-              Generate Suggestions
-            </Button>
+            <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:items-end">
+              <Button
+                type="button"
+                disabled={!canOpenGenerate}
+                onClick={() =>
+                  updateRouteSearch(
+                    {
+                      aiSuggestionsMode: 'generate',
+                      aiSuggestionId: undefined,
+                    },
+                    false,
+                  )
+                }
+              >
+                <Sparkles className="size-4" aria-hidden="true" />
+                Generate Suggestions
+              </Button>
+              {generateEntryMessage ? (
+                <p
+                  className={cn(
+                    'max-w-sm text-sm leading-6',
+                    recordsQuery.isError ? 'text-destructive' : 'text-muted-foreground',
+                  )}
+                >
+                  {generateEntryMessage}
+                </p>
+              ) : null}
+            </div>
           ) : (
             <Button
               type="button"

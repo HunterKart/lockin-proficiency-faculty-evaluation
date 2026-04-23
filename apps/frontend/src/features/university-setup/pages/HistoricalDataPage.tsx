@@ -81,8 +81,14 @@ import { UniversitySetupTemplateDownloadCard } from '@/features/university-setup
 import {
   isUniversitySetupImportDiscardable,
   isUniversitySetupImportPending,
+  isUniversitySetupImportTerminal,
   shouldShowUniversitySetupImportReviewSurface,
 } from '@/features/university-setup/components/university-setup-import-status'
+import {
+  formatUniversitySetupImportRowNotes,
+  getUniversitySetupImportRowStatusLabel,
+  getUniversitySetupImportRowStatusPillClassName,
+} from '@/features/university-setup/components/import-row-presentation'
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
 import {
@@ -728,6 +734,11 @@ export default function HistoricalDataPage(): JSX.Element {
           session.lastErrorMessage ??
             'Historical import failed. Review latest status and fix file errors.',
         )
+      }
+      if (isUniversitySetupImportTerminal(session.status)) {
+        setImportState(emptyImportState())
+        setIsDragging(false)
+        setTemplateRecoveryChoiceOpen(false)
       }
     },
     onSettled: () => setBackgroundImportSessionId(null),
@@ -1411,26 +1422,9 @@ export default function HistoricalDataPage(): JSX.Element {
   }
 
   async function openImportDialog(): Promise<void> {
-    if (
-      importState.file != null ||
-      importState.sessionId != null ||
-      importState.importMode != null ||
-      importState.academicYearLabel !== '' ||
-      importState.semesterLabel !== '' ||
-      importState.majorDepartmentId !== '' ||
-      importState.sharedTemplateId !== '' ||
-      importState.studentTemplateId !== '' ||
-      importState.departmentHeadTemplateId !== ''
-    ) {
-      setImportState((current) => ({ ...current, open: true }))
-      return
-    }
-    if (!(await ensureHistoricalImportReady())) {
-      return
-    }
     try {
       const activeSession = await getActiveHistoricalEvaluationsImportSession()
-      if (activeSession != null) {
+      if (activeSession != null && !isUniversitySetupImportTerminal(activeSession.status)) {
         queryClient.setQueryData(
           [...QUERY_KEY, 'import', 'session', activeSession.sessionId],
           activeSession,
@@ -1448,6 +1442,23 @@ export default function HistoricalDataPage(): JSX.Element {
       }
     } catch (error) {
       toast.error(resolveApiErrorMessage(error, 'Unable to restore the latest import draft.'))
+    }
+    if (
+      importState.sessionId == null &&
+      (importState.file != null ||
+        importState.importMode != null ||
+        importState.academicYearLabel !== '' ||
+        importState.semesterLabel !== '' ||
+        importState.majorDepartmentId !== '' ||
+        importState.sharedTemplateId !== '' ||
+        importState.studentTemplateId !== '' ||
+        importState.departmentHeadTemplateId !== '')
+    ) {
+      setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    if (!(await ensureHistoricalImportReady())) {
+      return
     }
     setImportState({
       ...emptyImportState(),
@@ -2810,18 +2821,12 @@ export default function HistoricalDataPage(): JSX.Element {
                                         <span
                                           className={cn(
                                             'rounded-md px-2 py-1 text-xs font-semibold',
-                                            row.status === 'error'
-                                              ? 'bg-destructive/10 text-destructive'
-                                              : row.status === 'warning'
-                                                ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                                                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                                            getUniversitySetupImportRowStatusPillClassName(
+                                              row.status,
+                                            ),
                                           )}
                                         >
-                                          {row.status === 'error'
-                                            ? 'Error'
-                                            : row.status === 'warning'
-                                              ? 'Warning'
-                                              : 'Valid'}
+                                          {getUniversitySetupImportRowStatusLabel(row.status)}
                                         </span>
                                       </div>
                                       <div className="mt-3 space-y-2 text-sm text-muted-foreground">
@@ -2835,7 +2840,12 @@ export default function HistoricalDataPage(): JSX.Element {
                                             <p key={`${row.rowNumber}-${message}`}>{message}</p>
                                           ))
                                         ) : (
-                                          <p>Ready to import.</p>
+                                          <p>
+                                            {formatUniversitySetupImportRowNotes(
+                                              row.status,
+                                              row.messages,
+                                            )}
+                                          </p>
                                         )}
                                         {row.resolvedDepartmentLabel ||
                                         row.resolvedMajorDepartmentLabel ? (
@@ -3222,58 +3232,67 @@ export default function HistoricalDataPage(): JSX.Element {
                           </div>
                         ) : (
                           <>
-                            <div className="mt-4 space-y-3">
-                              {importRowsQuery.data?.rows.map((row) => (
-                                <div
-                                  key={row.rowNumber}
-                                  className="rounded-lg border border-border bg-muted/10 px-4 py-3"
-                                >
-                                  <div className="flex items-center justify-between gap-3">
-                                    <p className="font-medium text-foreground">
-                                      Row {row.rowNumber}
-                                    </p>
-                                    <span
-                                      className={cn(
-                                        'rounded-md px-2 py-1 text-xs font-semibold',
-                                        row.status === 'error'
-                                          ? 'bg-destructive/10 text-destructive'
-                                          : row.status === 'warning'
-                                            ? 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
-                                            : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
-                                      )}
-                                    >
-                                      {row.status === 'error'
-                                        ? 'Error'
-                                        : row.status === 'warning'
-                                          ? 'Warning'
-                                          : 'Valid'}
-                                    </span>
-                                  </div>
-                                  <div className="mt-3 space-y-2 text-sm text-muted-foreground">
-                                    <p className="font-medium text-foreground">
-                                      {row.studentLastName}, {row.studentFirstName}
-                                      {' · '}
-                                      {row.subjectOfferingEdpCode ?? 'No offering code'}
-                                    </p>
-                                    {row.messages.length ? (
-                                      row.messages.map((message) => (
-                                        <p key={`${row.rowNumber}-${message}`}>{message}</p>
-                                      ))
-                                    ) : (
-                                      <p>Ready to import.</p>
-                                    )}
-                                    {row.resolvedDepartmentLabel ||
-                                    row.resolvedMajorDepartmentLabel ? (
-                                      <p className="text-xs text-muted-foreground">
-                                        Snapshot rollup:{' '}
-                                        {row.resolvedDepartmentLabel ?? 'No department'}
-                                        {' · '}
-                                        {row.resolvedMajorDepartmentLabel ?? 'No major department'}
-                                      </p>
-                                    ) : null}
-                                  </div>
-                                </div>
-                              ))}
+                            <div className="mt-4 overflow-x-auto rounded-lg border border-border">
+                              <Table className="min-w-[960px]">
+                                <TableHeader className="bg-muted/40">
+                                  <TableRow>
+                                    <TableHead className="w-[90px]">Row</TableHead>
+                                    <TableHead>Student</TableHead>
+                                    <TableHead>Offering</TableHead>
+                                    <TableHead>Rollup</TableHead>
+                                    <TableHead className="w-[120px]">Status</TableHead>
+                                    <TableHead>Notes</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                                  {importRowsQuery.data?.rows.map((row) => (
+                                    <TableRow key={row.rowNumber}>
+                                      <TableCell className="font-medium text-foreground">
+                                        {row.rowNumber}
+                                      </TableCell>
+                                      <TableCell>
+                                        {row.studentLastName}, {row.studentFirstName}
+                                      </TableCell>
+                                      <TableCell>
+                                        <div>
+                                          <p className="font-medium text-foreground">
+                                            {row.subjectOfferingEdpCode ?? 'No offering code'}
+                                          </p>
+                                          <p className="text-xs text-muted-foreground">
+                                            {row.subjectTitle}
+                                          </p>
+                                        </div>
+                                      </TableCell>
+                                      <TableCell>
+                                        <span className="text-sm text-muted-foreground">
+                                          {row.resolvedDepartmentLabel ?? 'No department'}
+                                          {' · '}
+                                          {row.resolvedMajorDepartmentLabel ??
+                                            'No major department'}
+                                        </span>
+                                      </TableCell>
+                                      <TableCell>
+                                        <span
+                                          className={cn(
+                                            'inline-flex rounded-md px-2 py-1 text-xs font-semibold',
+                                            getUniversitySetupImportRowStatusPillClassName(
+                                              row.status,
+                                            ),
+                                          )}
+                                        >
+                                          {getUniversitySetupImportRowStatusLabel(row.status)}
+                                        </span>
+                                      </TableCell>
+                                      <TableCell className="text-sm text-muted-foreground">
+                                        {formatUniversitySetupImportRowNotes(
+                                          row.status,
+                                          row.messages,
+                                        )}
+                                      </TableCell>
+                                    </TableRow>
+                                  ))}
+                                </TableBody>
+                              </Table>
                             </div>
                             {shouldRenderTablePagination(
                               importRowsQuery.data?.pagination ?? {

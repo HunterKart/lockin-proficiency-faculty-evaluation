@@ -159,11 +159,17 @@ def _present_analysis_notification(
     notification: Notification,
 ) -> _NotificationPresentation:
     title_map = {
+        'EVALUATION_ANALYSIS_RUN_QUEUED': 'Evaluation analysis run queued',
+        'EVALUATION_ANALYSIS_RUN_STARTED': 'Evaluation analysis run started',
+        'EVALUATION_ANALYSIS_RUN_COMPLETED': 'Evaluation analysis run completed',
         'EVALUATION_ANALYSIS_RUN_FAILED': 'Evaluation analysis run failed',
         'EVALUATION_ANALYSIS_RUN_COMPLETED_PARTIAL': 'Evaluation analysis completed with warnings',
         'EVALUATION_ANALYSIS_RESULTS_AVAILABLE': 'Evaluation results are now available',
     }
     badge_map = {
+        'EVALUATION_ANALYSIS_RUN_QUEUED': ('Queued', 'info'),
+        'EVALUATION_ANALYSIS_RUN_STARTED': ('Started', 'info'),
+        'EVALUATION_ANALYSIS_RUN_COMPLETED': ('Completed', 'success'),
         'EVALUATION_ANALYSIS_RUN_FAILED': ('Failed', 'danger'),
         'EVALUATION_ANALYSIS_RUN_COMPLETED_PARTIAL': ('Partial', 'warning'),
         'EVALUATION_ANALYSIS_RESULTS_AVAILABLE': ('Results', 'success'),

@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, useMutation, useQuery } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery } from '@tanstack/react-query'
 
 import {
   generateFacultyDirectoryReportContext,
@@ -16,7 +16,7 @@ export const facultyDirectoryListQueryOptions = (params: FacultyDirectoryListPar
   queryOptions({
     queryKey: [...FACULTY_DIRECTORY_QUERY_KEY, 'list', params] as const,
     queryFn: () => listFacultyDirectory(params),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const facultyDirectoryDetailQueryOptions = (
@@ -26,12 +26,14 @@ export const facultyDirectoryDetailQueryOptions = (
   queryOptions({
     queryKey: [...FACULTY_DIRECTORY_QUERY_KEY, 'detail', facultyUserId, params] as const,
     queryFn: () => getFacultyDirectoryDetail(facultyUserId, params),
+    retry: false,
   })
 
 export const facultyDirectoryReportContextQueryOptions = (token: string) =>
   queryOptions({
     queryKey: [...FACULTY_DIRECTORY_QUERY_KEY, 'report-context', token] as const,
     queryFn: () => resolveFacultyDirectoryReportContext(token),
+    retry: false,
   })
 
 export function useFacultyDirectoryList(params: FacultyDirectoryListParams = {}) {

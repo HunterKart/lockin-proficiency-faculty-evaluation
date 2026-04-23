@@ -1,4 +1,4 @@
-import { keepPreviousData, queryOptions, useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 
 import {
   getAvailableReportDepartments,
@@ -19,21 +19,21 @@ export const reportAvailableTimeframesQueryOptions = (params: ReportAvailableTim
   queryOptions({
     queryKey: [...REPORTS_QUERY_KEY, 'available-timeframes', params] as const,
     queryFn: () => getAvailableReportTimeframes(params),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const reportAvailableSourcesQueryOptions = (params: ReportAvailableSourcesParams) =>
   queryOptions({
     queryKey: [...REPORTS_QUERY_KEY, 'available-sources', params] as const,
     queryFn: () => getAvailableReportSources(params),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const reportAvailableSubjectsQueryOptions = (params: ReportAvailableSubjectsParams) =>
   queryOptions({
     queryKey: [...REPORTS_QUERY_KEY, 'available-subjects', params] as const,
     queryFn: () => getAvailableReportSubjects(params),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const reportAvailableDepartmentsQueryOptions = (
@@ -42,14 +42,14 @@ export const reportAvailableDepartmentsQueryOptions = (
   queryOptions({
     queryKey: [...REPORTS_QUERY_KEY, 'available-departments', params] as const,
     queryFn: () => getAvailableReportDepartments(params),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const reportSummaryPreviewQueryOptions = (payload: ReportSummaryPreviewRequest) =>
   queryOptions({
     queryKey: [...REPORTS_QUERY_KEY, 'summary-preview', payload] as const,
     queryFn: () => getEvaluationSummaryPreview(payload),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export function useAvailableReportTimeframes(

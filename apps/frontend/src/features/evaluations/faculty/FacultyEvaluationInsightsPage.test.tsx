@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import FacultyEvaluationInsightsPage from '@/features/evaluations/faculty/FacultyEvaluationInsightsPage'
 import {
+  createFacultyTemplateDetailResponse,
   installAnalysisResultsHandlers,
   renderWithQueryClient,
 } from '@/test/evaluations/analysis-pages.helpers'
@@ -122,5 +123,29 @@ describe('FacultyEvaluationInsightsPage', () => {
       expect(params.get('report_faculty_name')).toBe('Prof. Clara Dizon')
       expect(params.get('report_origin')).toBe('evaluation_result')
     })
+  })
+
+  it('disables Generate Report when the selected template-detail report is empty', async () => {
+    const emptyTemplateDetail = createFacultyTemplateDetailResponse()
+    emptyTemplateDetail.empty_state = {
+      is_empty: true,
+      reason: 'no_results_for_filter',
+    }
+    emptyTemplateDetail.collections.sections = []
+    emptyTemplateDetail.summary.respondents_count = 0
+    installAnalysisResultsHandlers({
+      facultyTemplateDetail: emptyTemplateDetail,
+    })
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<FacultyEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+    await user.click(screen.getByRole('button', { name: 'View Detailed Results' }))
+
+    expect(
+      await screen.findByText('No template-based faculty report is available yet'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Generate Report' })).toBeDisabled()
   })
 })

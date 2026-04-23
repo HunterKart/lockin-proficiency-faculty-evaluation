@@ -1,4 +1,7 @@
-import type { AnalysisResultPeriodRecordMetadata } from '@/api/evaluations/analysis'
+import type {
+  AnalysisRecordFilterOptions,
+  AnalysisResultPeriodRecordMetadata,
+} from '@/api/evaluations/analysis'
 import type { SelectFieldOption } from '@/components/ui/select-field'
 
 type PeriodRecordLike = {
@@ -33,6 +36,15 @@ export function buildDashboardAcademicYearOptions<T extends PeriodRecordLike>(
   )
 }
 
+export function buildDashboardAcademicYearOptionsFromFilters(
+  filters: AnalysisRecordFilterOptions | null | undefined,
+): SelectFieldOption[] {
+  return (filters?.school_year_labels ?? []).map((value) => ({
+    value,
+    label: value,
+  }))
+}
+
 export function buildDashboardSemesterOptions<T extends PeriodRecordLike>(
   records: T[],
   academicYear: string,
@@ -49,6 +61,15 @@ export function buildDashboardSemesterOptions<T extends PeriodRecordLike>(
         .map((value) => [value, { value, label: value }]),
     ).values(),
   )
+}
+
+export function buildDashboardSemesterOptionsFromFilters(
+  filters: AnalysisRecordFilterOptions | null | undefined,
+): SelectFieldOption[] {
+  return (filters?.semesters ?? []).map((value) => ({
+    value,
+    label: value,
+  }))
 }
 
 export function buildDashboardAssessmentOptions<T extends PeriodRecordLike>(
@@ -86,6 +107,15 @@ export function buildDashboardAssessmentOptions<T extends PeriodRecordLike>(
         .map(([value, option]) => [value, option]),
     ).values(),
   )
+}
+
+export function buildDashboardAssessmentOptionsFromFilters(
+  filters: AnalysisRecordFilterOptions | null | undefined,
+): SelectFieldOption[] {
+  return (filters?.assessment_periods ?? []).map((value) => ({
+    value,
+    label: normalizeAssessmentPeriodLabel(value),
+  }))
 }
 
 export function resolveDashboardPeriodRecord<T extends PeriodRecordLike>(

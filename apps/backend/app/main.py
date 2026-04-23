@@ -144,3 +144,18 @@ async def validation_exception_handler(
         request_id=request_id,
         meta={'errors': jsonable_encoder(sanitized_errors)},
     )
+
+
+@app.exception_handler(Exception)
+async def unexpected_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    request_id = getattr(request.state, 'request_id', str(uuid4()))
+    logger.exception(
+        'unexpected_exception',
+        extra={'request_id': request_id, 'path': str(request.url.path)},
+    )
+    return error_response(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        code='INTERNAL_SERVER_ERROR',
+        message='An unexpected server error occurred. Please try again later.',
+        request_id=request_id,
+    )
