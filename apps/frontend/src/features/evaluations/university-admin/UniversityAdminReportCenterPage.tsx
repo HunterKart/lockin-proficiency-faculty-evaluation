@@ -1506,6 +1506,27 @@ export default function UniversityAdminReportCenterPage({
     () => buildDepartmentOptions(departmentOptionsQuery.data),
     [departmentOptionsQuery.data],
   )
+  useEffect(() => {
+    if (role !== 'university_admin' || lockedFacultyUserId != null || department == null) {
+      return
+    }
+    if (departmentOptionsQuery.isFetching && !departmentOptionsQuery.data) {
+      return
+    }
+    if (departmentOptions.some((option) => option.value === department)) {
+      return
+    }
+    setDepartment(null)
+    setEvaluationSource(null)
+    setSubject('')
+  }, [
+    department,
+    departmentOptions,
+    departmentOptionsQuery.data,
+    departmentOptionsQuery.isFetching,
+    lockedFacultyUserId,
+    role,
+  ])
   const selectedDepartmentOption =
     departmentOptions.find((option) => option.value === department) ?? null
   const reviewDepartmentLabel =
@@ -1531,7 +1552,10 @@ export default function UniversityAdminReportCenterPage({
   const summaryPreviewData = summaryPreviewQuery.data
   const summaryPreviewPeriods = summaryPreviewData?.periods ?? []
   const summaryPreviewReady = summaryPreviewPeriods.length > 0
-  const isSummaryPreviewLoading = summaryPreviewQuery.isPending && !summaryPreviewData
+  const isSummaryPreviewLoading =
+    summaryPreviewEnabled &&
+    (summaryPreviewQuery.isPending || summaryPreviewQuery.isFetching) &&
+    !summaryPreviewData
   const isSummaryGenerateDisabled =
     !summaryPreviewEnabled ||
     isSummaryPreviewLoading ||

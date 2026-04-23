@@ -8,9 +8,9 @@ import {
   type DashboardPeriodMode,
 } from '@/features/evaluations/shared/AnalysisDashboard'
 import {
-  buildDashboardAcademicYearOptions,
-  buildDashboardAssessmentOptions,
-  buildDashboardSemesterOptions,
+  buildDashboardAcademicYearOptionsFromFilters,
+  buildDashboardAssessmentOptionsFromFilters,
+  buildDashboardSemesterOptionsFromFilters,
   resolveDashboardPeriodRecord,
 } from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
@@ -59,21 +59,20 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
       ),
     [recordsQuery.data?.records],
   )
+  const recordsFilters = recordsQuery.data?.filters
   const currentRecord = records[0] ?? null
 
-  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const academicYearOptions = useMemo(
+    () => buildDashboardAcademicYearOptionsFromFilters(recordsFilters),
+    [recordsFilters],
+  )
   const semesterOptions = useMemo(
-    () => buildDashboardSemesterOptions(records, selectedPeriod.academicYear),
-    [records, selectedPeriod.academicYear],
+    () => buildDashboardSemesterOptionsFromFilters(recordsFilters),
+    [recordsFilters],
   )
   const periodOptions = useMemo(
-    () =>
-      buildDashboardAssessmentOptions(
-        records,
-        selectedPeriod.academicYear,
-        selectedPeriod.semester,
-      ),
-    [records, selectedPeriod.academicYear, selectedPeriod.semester],
+    () => buildDashboardAssessmentOptionsFromFilters(recordsFilters),
+    [recordsFilters],
   )
 
   const selectedRecord = useMemo(
@@ -158,10 +157,14 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
 
   const showFilterMismatch =
     periodMode === 'select_period' && records.length > 0 && selectedRecord == null
+  const dashboardLoading = dashboardQuery.isPending || dashboardQuery.isFetching
+  const recordsLoading = recordsQuery.isPending || recordsQuery.isFetching
+  const departmentSelectorLoading =
+    departmentSelectorQuery.isPending || departmentSelectorQuery.isFetching
   const showDepartmentScopeEmptyState =
     scope === 'department' &&
-    !departmentSelectorQuery.isPending &&
-    !dashboardQuery.isPending &&
+    !departmentSelectorLoading &&
+    !dashboardLoading &&
     !hasDepartmentOptions
   const departmentEmptySource = showDepartmentScopeEmptyState
     ? (departmentSelectorQuery.data ?? dashboardQuery.data ?? null)
@@ -182,17 +185,14 @@ export default function UniversityAdminEvaluationResultsDashboard(): JSX.Element
   const response = showFilterMismatch
     ? null
     : (emptyDepartmentScopeResponse ?? dashboardQuery.data ?? null)
+  const showDashboardLoading = dashboardLoading && response == null
 
   return (
     <AnalysisDashboard
       roleVariant={scope === 'university' ? 'university' : 'university_department'}
       introDescription="A concise overview of institutional performance, student feedback, and evaluation insights."
       response={response}
-      isLoading={
-        recordsQuery.isPending ||
-        departmentSelectorQuery.isPending ||
-        (dashboardQuery.isPending && !dashboardQuery.data)
-      }
+      isLoading={recordsLoading || departmentSelectorLoading || showDashboardLoading}
       isError={recordsQuery.isError || departmentSelectorQuery.isError || dashboardQuery.isError}
       error={recordsQuery.error ?? departmentSelectorQuery.error ?? dashboardQuery.error}
       showFilterMismatch={showFilterMismatch}

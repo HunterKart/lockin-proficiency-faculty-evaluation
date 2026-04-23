@@ -746,19 +746,38 @@ def _build_result_from_run(
     )
 
 
-async def _dispatch_terminal_run_alerts_if_needed(
+def _analysis_status_from_value(value: str | None) -> AnalysisRunStatus | None:
+    if value is None:
+        return None
+    try:
+        return AnalysisRunStatus(value)
+    except ValueError:
+        return None
+
+
+async def _dispatch_run_alerts_if_needed(
     *,
     session: AsyncSession,
     run,
     request_id: str | None,
+    previous_status: AnalysisRunStatus | None = None,
 ) -> None:
     if run.status not in {
-        AnalysisRunStatus.FAILED,
+        AnalysisRunStatus.PENDING,
+        AnalysisRunStatus.IN_PROGRESS,
+        AnalysisRunStatus.COMPLETED,
         AnalysisRunStatus.COMPLETED_PARTIAL,
+        AnalysisRunStatus.FAILED,
     }:
         return
     alert_service = EvaluationAnalysisAlertService(session=session, settings=settings)
-    await alert_service.dispatch_run_alert(run=run, request_id=request_id)
+    await alert_service.dispatch_run_alert(
+        run=run,
+        request_id=request_id,
+        previous_status=previous_status,
+    )
+    if run.status is AnalysisRunStatus.COMPLETED:
+        await alert_service.dispatch_results_available_alert(run=run, request_id=request_id)
 
 
 async def _initialize_analysis_run(
@@ -775,8 +794,20 @@ async def _initialize_analysis_run(
     status_before: str | None,
     queue_follow_up: bool,
 ) -> EvaluationAnalysisJobResult:
-    _ = request_id
+    if status_before == AnalysisRunStatus.PENDING.value:
+        await _dispatch_run_alerts_if_needed(
+            session=session,
+            run=run,
+            request_id=request_id,
+            previous_status=None,
+        )
     await run_service.begin_run(run=run)
+    await _dispatch_run_alerts_if_needed(
+        session=session,
+        run=run,
+        request_id=request_id,
+        previous_status=_analysis_status_from_value(status_before),
+    )
     preflight = await preflight_service.run_for_period(period_id=period_id)
     run_service.apply_preflight_result(run=run, preflight=preflight)
     await result_service.reset_materialized_results(run_id=run.id)
@@ -786,10 +817,11 @@ async def _initialize_analysis_run(
     if preflight.no_responses:
         run.faculty_with_no_results = []
         run_service.mark_no_response_success(run)
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
+            previous_status=_analysis_status_from_value(status_before),
         )
         await session.commit()
         return _build_result_from_run(
@@ -850,7 +882,20 @@ async def _initialize_historical_analysis_run(
     structure = load_historical_template_structure(archive)
     config = derive_historical_run_configuration(archive, structure)
 
+    if status_before == AnalysisRunStatus.PENDING.value:
+        await _dispatch_run_alerts_if_needed(
+            session=session,
+            run=run,
+            request_id=request_id,
+            previous_status=None,
+        )
     await run_service.begin_run(run=run)
+    await _dispatch_run_alerts_if_needed(
+        session=session,
+        run=run,
+        request_id=request_id,
+        previous_status=_analysis_status_from_value(status_before),
+    )
     run.form_config_type = config.form_config_type
     run.score_composition = config.score_composition
     run.batch_size = settings.analysis_pipeline_batch_size
@@ -871,10 +916,11 @@ async def _initialize_historical_analysis_run(
     if not record_ranges:
         run.faculty_with_no_results = []
         run_service.mark_no_response_success(run)
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
+            previous_status=_analysis_status_from_value(status_before),
         )
         await session.commit()
         return _build_result_from_run(
@@ -1021,10 +1067,11 @@ async def _run_historical_analysis_coordinator_job(
             aggregation=aggregation,
         )
         run_service.finalize_run(run=run)
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
+            previous_status=_analysis_status_from_value(status_before),
         )
         await session.commit()
         return _build_result_from_run(
@@ -1171,10 +1218,11 @@ async def run_evaluation_analysis_coordinator_job(
             aggregation=aggregates,
         )
         run_service.finalize_run(run=run)
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
+            previous_status=_analysis_status_from_value(status_before),
         )
         await session.commit()
         return _build_result_from_run(
@@ -1198,10 +1246,11 @@ async def run_evaluation_analysis_coordinator_job(
             )
         await run_service.clear_batches(run=run)
         run_service.mark_failed(run, errors=[exc.to_error_summary()])
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
+            previous_status=_analysis_status_from_value(status_before),
         )
         await session.commit()
         return _build_result_from_run(
@@ -1234,10 +1283,11 @@ async def run_evaluation_analysis_coordinator_job(
                 }
             ],
         )
-        await _dispatch_terminal_run_alerts_if_needed(
+        await _dispatch_run_alerts_if_needed(
             session=session,
             run=run,
             request_id=request_id,
+            previous_status=_analysis_status_from_value(status_before),
         )
         await session.commit()
         return _build_result_from_run(
@@ -1436,10 +1486,11 @@ async def run_evaluation_analysis_batch_job(
                     }
                 ],
             )
-            await _dispatch_terminal_run_alerts_if_needed(
+            await _dispatch_run_alerts_if_needed(
                 session=session,
                 run=run,
                 request_id=request_id,
+                previous_status=_analysis_status_from_value(status_before),
             )
             await session.commit()
             return EvaluationAnalysisBatchJobResult(

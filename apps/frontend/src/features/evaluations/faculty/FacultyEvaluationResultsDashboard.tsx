@@ -7,9 +7,9 @@ import {
   type DashboardPeriodMode,
 } from '@/features/evaluations/shared/AnalysisDashboard'
 import {
-  buildDashboardAcademicYearOptions,
-  buildDashboardAssessmentOptions,
-  buildDashboardSemesterOptions,
+  buildDashboardAcademicYearOptionsFromFilters,
+  buildDashboardAssessmentOptionsFromFilters,
+  buildDashboardSemesterOptionsFromFilters,
   resolveDashboardPeriodRecord,
 } from '@/features/evaluations/shared/analysis-dashboard-periods'
 import {
@@ -41,21 +41,20 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
       ),
     [recordsQuery.data?.records],
   )
+  const recordsFilters = recordsQuery.data?.filters
   const currentRecord = records[0] ?? null
 
-  const academicYearOptions = useMemo(() => buildDashboardAcademicYearOptions(records), [records])
+  const academicYearOptions = useMemo(
+    () => buildDashboardAcademicYearOptionsFromFilters(recordsFilters),
+    [recordsFilters],
+  )
   const semesterOptions = useMemo(
-    () => buildDashboardSemesterOptions(records, selectedPeriod.academicYear),
-    [records, selectedPeriod.academicYear],
+    () => buildDashboardSemesterOptionsFromFilters(recordsFilters),
+    [recordsFilters],
   )
   const periodOptions = useMemo(
-    () =>
-      buildDashboardAssessmentOptions(
-        records,
-        selectedPeriod.academicYear,
-        selectedPeriod.semester,
-      ),
-    [records, selectedPeriod.academicYear, selectedPeriod.semester],
+    () => buildDashboardAssessmentOptionsFromFilters(recordsFilters),
+    [recordsFilters],
   )
 
   const selectedRecord = useMemo(
@@ -95,14 +94,17 @@ export default function FacultyEvaluationResultsDashboard(): JSX.Element {
 
   const showFilterMismatch =
     periodMode === 'select_period' && records.length > 0 && selectedRecord == null
+  const dashboardLoading = dashboardQuery.isPending || dashboardQuery.isFetching
+  const recordsLoading = recordsQuery.isPending || recordsQuery.isFetching
   const response = showFilterMismatch ? null : (dashboardQuery.data ?? null)
+  const showDashboardLoading = dashboardLoading && response == null
 
   return (
     <AnalysisDashboard
       roleVariant="faculty"
       introDescription="A concise overview of instructional performance, student feedback, and evaluation insights."
       response={response}
-      isLoading={recordsQuery.isPending || (dashboardQuery.isPending && !dashboardQuery.data)}
+      isLoading={recordsLoading || showDashboardLoading}
       isError={recordsQuery.isError || dashboardQuery.isError}
       error={recordsQuery.error ?? dashboardQuery.error}
       showFilterMismatch={showFilterMismatch}

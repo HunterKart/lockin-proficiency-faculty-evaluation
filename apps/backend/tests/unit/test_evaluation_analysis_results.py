@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from app.core.config import settings
 from app.schemas.evaluations.analysis_results import (
     AnalysisDashboardTrendPoint,
+    AnalysisResultEvaluatorSource,
     AnalysisResultPeriodRecordMetadata,
 )
 from app.services.evaluations.analysis_results import (
@@ -151,3 +153,78 @@ async def test_resolve_selection_for_university_defaults_to_grouped_historical_r
     assert selection.matched_run_count == 2
     assert selection.selection_kind == 'rollup'
     assert selection.anchor is historical_a
+
+
+@pytest.mark.asyncio
+async def test_aggregate_for_source_reuses_request_local_cache() -> None:
+    aggregate = SimpleNamespace(result='cached')
+    aggregate_run_for_evaluator_source = AsyncMock(return_value=aggregate)
+    service = EvaluationAnalysisResultsService(session=None, settings=settings)
+    service._aggregation_service = SimpleNamespace(
+        aggregate_run_for_evaluator_source=aggregate_run_for_evaluator_source
+    )
+    run = SimpleNamespace(id=7)
+
+    first = await service._aggregate_for_source(
+        run=run,
+        evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+    )
+    second = await service._aggregate_for_source(
+        run=run,
+        evaluator_source=AnalysisResultEvaluatorSource.COMBINED,
+    )
+
+    assert first is aggregate
+    assert second is aggregate
+    assert aggregate_run_for_evaluator_source.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_count_scope_responses_reuses_request_local_cache() -> None:
+    scalar = AsyncMock(return_value=4)
+    service = EvaluationAnalysisResultsService(
+        session=SimpleNamespace(scalar=scalar),
+        settings=settings,
+    )
+    run = SimpleNamespace(
+        id=3,
+        timeframe=SimpleNamespace(source_archive_id=None),
+        period_id=11,
+    )
+
+    first = await service._count_scope_responses(
+        run=run,
+        faculty_ids=[9, 10],
+        evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        subject_id=88,
+    )
+    second = await service._count_scope_responses(
+        run=run,
+        faculty_ids=[10, 9],
+        evaluator_source=AnalysisResultEvaluatorSource.STUDENT,
+        subject_id=88,
+    )
+
+    assert first == 4
+    assert second == 4
+    assert scalar.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_faculty_ids_for_department_reuses_request_local_cache() -> None:
+    execute = AsyncMock(
+        return_value=SimpleNamespace(
+            scalars=lambda: SimpleNamespace(all=lambda: [21, 22]),
+        )
+    )
+    service = EvaluationAnalysisResultsService(
+        session=SimpleNamespace(execute=execute),
+        settings=settings,
+    )
+
+    first = await service._faculty_ids_for_department(department_id=12)
+    second = await service._faculty_ids_for_department(department_id=12)
+
+    assert first == [21, 22]
+    assert second == [21, 22]
+    assert execute.await_count == 1

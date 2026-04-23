@@ -54,6 +54,26 @@ describe('dashboard search helpers', () => {
     })
   })
 
+  it('preserves AI Suggestions route state for the ai_suggestions view and strips defaults', () => {
+    const validated = validateDashboardSearch({
+      view: 'ai_suggestions',
+      aiSuggestionsMode: 'generate',
+      aiSuggestionId: '42',
+      aiSuggestionsPage: '1',
+      aiSuggestionsPageSize: '5',
+      aiSuggestionsStatus: 'all',
+      aiSuggestionsScope: 'faculty',
+      random: 'drop-me',
+    })
+
+    expect(normalizeDashboardSearchForView(validated, 'ai_suggestions')).toEqual({
+      view: 'ai_suggestions',
+      aiSuggestionsMode: 'generate',
+      aiSuggestionId: '42',
+      aiSuggestionsScope: 'faculty',
+    })
+  })
+
   it('drops registration mode on sidebar navigation unless explicitly preserved', () => {
     const current = {
       view: 'registration_management',
@@ -80,6 +100,8 @@ describe('dashboard search helpers', () => {
         view: 'analysis_runs',
         notice: 'invalid_view',
         analysisRunSearch: '2026',
+        aiSuggestionsMode: 'detail',
+        aiSuggestionId: '15',
         assignmentSearch: 'stale',
         importSessionId: '12',
         report_department_id: '8',

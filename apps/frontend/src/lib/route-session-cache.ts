@@ -3,8 +3,6 @@ import type { QueryClient } from '@tanstack/react-query'
 import type { SessionResponse } from '@/api/auth'
 import { UnauthorizedError } from '@/api/auth'
 
-export const ROUTE_SESSION_STALE_TIME_MS = 1_000
-
 export type RouteSessionSnapshot = {
   promise: Promise<SessionResponse> | null
   session: SessionResponse | null
@@ -30,16 +28,4 @@ export function getRouteSessionSnapshot(queryClient: QueryClient): RouteSessionS
   }
   routeSessionSnapshots.set(queryClient, snapshot)
   return snapshot
-}
-
-export function isFreshRouteSessionSnapshot(timestamp: number): boolean {
-  return timestamp > 0 && Date.now() - timestamp < ROUTE_SESSION_STALE_TIME_MS
-}
-
-export function peekRecentRouteSession(queryClient: QueryClient): SessionResponse | undefined {
-  const snapshot = routeSessionSnapshots.get(queryClient)
-  if (!snapshot?.session || !isFreshRouteSessionSnapshot(snapshot.sessionAt)) {
-    return undefined
-  }
-  return snapshot.session
 }

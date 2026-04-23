@@ -9,6 +9,18 @@ The module no longer behaves like a placeholder generate-only screen. It now
 persists successful runs, supports detail review and PDF export, and enforces
 lightweight duplicate and rate-limit guardrails on generation.
 
+Generation now supports:
+
+- exact single-period selectors
+- academic-year rollups
+- academic-year plus semester rollups
+- academic-year plus semester plus assessment-period rollups
+
+Mixed-form rollups are allowed. When a rollup spans multiple template versions,
+AI Suggestions still generates from the summary and qualitative evidence path
+and surfaces an explicit rollup notice that detailed criterion sections are not
+available.
+
 University Admin access is still out of scope.
 
 ## Access And Scope
@@ -48,7 +60,7 @@ The table interaction model follows the shared repo standard:
 Successful generation follows this path:
 
 1. user selects a valid role-scoped filter set
-2. backend resolves the matching completed analysis run and scoped evidence
+2. backend resolves the matching completed analysis selection and scoped evidence
 3. Gemini returns structured coaching suggestions
 4. backend saves an immutable snapshot of the successful run
 5. frontend navigates directly to the saved detail view
@@ -73,8 +85,8 @@ Saved runs use a canonical filter fingerprint built from:
 - generating user
 - target user
 - scope mode
-- period
-- analysis run
+- exact selector values or rollup selector values
+- canonical matched-run id set
 - subject when applicable
 - evaluator source
 
@@ -98,13 +110,14 @@ Each saved run stores:
 - acting role
 - generating user and target user
 - scope mode
-- period and analysis-run reference
+- period snapshot and anchor analysis-run reference
 - subject when applicable
 - evaluator source
 - filter context label
 - respondent count
 - Gemini model name
 - full structured suggestion snapshot
+- rollup notice fields when present
 - created and archived timestamps
 
 Lifecycle rules:
@@ -124,6 +137,8 @@ PDF export is generated on demand from the saved snapshot and currently includes
 - target faculty label
 - academic year plus any available term and assessment-period metadata from the
   selected analysis timeframe
+- selection notice text when the saved run came from a rollup with partial or
+  mixed-form detail availability
 - evaluator source
 - subject or overall label
 - respondent count

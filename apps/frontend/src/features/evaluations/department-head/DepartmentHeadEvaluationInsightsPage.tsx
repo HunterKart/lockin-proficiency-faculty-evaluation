@@ -260,6 +260,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
     totalPages: recordsQuery.data?.pagination?.total_pages ?? 0,
   }
   const paginatedRecords = records
+  const recordsLoading = recordsQuery.isPending || recordsQuery.isFetching
 
   const summaryQuery = useQuery({
     ...departmentAnalysisOverviewQueryOptions({
@@ -287,9 +288,14 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
     queryFn: fetchCurrentUserProfile,
     enabled: viewMode === 'report',
   })
+  const summaryLoading =
+    viewMode === 'summary' && (summaryQuery.isPending || summaryQuery.isFetching)
+  const reportLoading = viewMode === 'report' && (reportQuery.isPending || reportQuery.isFetching)
+  const profileLoading =
+    viewMode === 'report' && (profileQuery.isPending || profileQuery.isFetching)
 
-  const summaryResponse = summaryQuery.data ?? null
-  const reportResponse = reportQuery.data ?? null
+  const summaryResponse = summaryLoading ? null : (summaryQuery.data ?? null)
+  const reportResponse = reportLoading ? null : (reportQuery.data ?? null)
   const selfAvailable = summaryResponse?.self_available ?? reportResponse?.self_available ?? false
   const reportIsSelfScope = reportState.scope === 'self'
   const effectiveReportEvaluatorSource = reportIsSelfScope
@@ -316,14 +322,14 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   const reportSubjectOptions = useMemo<SelectFieldOption[]>(() => {
     return [
       { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
-      ...(reportResponse?.subject_options ?? []).map((subject) => ({
+      ...(reportQuery.data?.subject_options ?? []).map((subject) => ({
         value: String(subject.subject_id),
         label: subject.subject_code
           ? `${subject.subject_code} • ${subject.subject_name}`
           : subject.subject_name,
       })),
     ]
-  }, [reportResponse])
+  }, [reportQuery.data?.subject_options])
 
   useEffect(() => {
     if (!reportSubjectVisible && reportState.subjectValue !== OVERALL_SUBJECT_VALUE) {
@@ -335,7 +341,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }, [reportState.subjectValue, reportSubjectVisible])
 
   useEffect(() => {
-    if (viewMode !== 'report') {
+    if (viewMode !== 'report' || reportLoading) {
       return
     }
 
@@ -346,7 +352,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
         subjectValue: OVERALL_SUBJECT_VALUE,
       }))
     }
-  }, [reportState.subjectValue, reportSubjectOptions, viewMode])
+  }, [reportLoading, reportState.subjectValue, reportSubjectOptions, viewMode])
 
   useEffect(() => {
     if (viewMode !== 'report' || reportIsSelfScope) {
@@ -392,8 +398,13 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleGenerateReport(): void {
-    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
-    const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
+    const activeResponse = reportQuery.data ?? null
+    if (activeResponse?.empty_state.is_empty) {
+      return
+    }
+
+    const activePeriod = activeResponse?.period ?? selectedPeriod ?? null
+    const activeScope = activeResponse?.scope ?? recordsQuery.data?.scope ?? null
     if (!activePeriod || !activeScope) {
       return
     }
@@ -556,7 +567,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recordsQuery.isPending ? (
+                {recordsLoading ? (
                   <PageTableMessageRow colSpan={5} pageSize={screen1State.pageSize}>
                     <AnalysisLoadingState label="Loading department evaluation result records." />
                   </PageTableMessageRow>
@@ -721,7 +732,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
           </section>
         </section>
 
-        {summaryQuery.isPending ? (
+        {summaryLoading ? (
           <AnalysisLoadingState label="Loading the department-head evaluation overview for the selected period." />
         ) : null}
 
@@ -873,10 +884,12 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
       reportState.scope === 'self'
         ? (response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined)
         : undefined
+    const showReportLoading = reportLoading || profileLoading
     const canGenerateReport =
+      response != null &&
       selectedPeriod != null &&
-      !reportQuery.isPending &&
-      !profileQuery.isPending &&
+      !response.empty_state.is_empty &&
+      !showReportLoading &&
       reportQuery.error == null &&
       profileQuery.error == null
 
@@ -894,7 +907,7 @@ export default function DepartmentHeadEvaluationInsightsPage(): JSX.Element {
             action={<ResultsRespondentsMeta count={response?.summary.respondents_count ?? 0} />}
           />
 
-          {reportQuery.isPending || profileQuery.isPending ? (
+          {showReportLoading ? (
             <div className="mt-8">
               <AnalysisLoadingState label="Loading the template-based evaluation report." />
             </div>

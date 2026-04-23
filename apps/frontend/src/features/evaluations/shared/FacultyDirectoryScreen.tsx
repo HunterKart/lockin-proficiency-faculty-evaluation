@@ -289,6 +289,9 @@ export default function FacultyDirectoryScreen({
     if (selectedFacultyUserId == null) {
       return
     }
+    if (detailQuery.data?.report.empty_state.is_empty) {
+      return
+    }
 
     generateReportContext.mutate(
       {
@@ -323,6 +326,7 @@ export default function FacultyDirectoryScreen({
       totalPages: listQuery.data?.pagination.total_pages ?? 0,
     }
     const items = listQuery.data?.items ?? []
+    const listLoading = listQuery.isPending || listQuery.isFetching
     const columnCount = role === 'university_admin' ? 6 : 5
     const availableDepartments = listQuery.data?.available_departments ?? []
     const departmentOptions: SelectFieldOption[] = [
@@ -392,7 +396,7 @@ export default function FacultyDirectoryScreen({
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {listQuery.isPending ? (
+                {listLoading ? (
                   <PageTableMessageRow colSpan={columnCount} pageSize={pagination.pageSize}>
                     <AnalysisLoadingState label="Loading faculty directory." />
                   </PageTableMessageRow>
@@ -496,8 +500,14 @@ export default function FacultyDirectoryScreen({
 
   function renderDetail(): JSX.Element {
     const detail = detailQuery.data
+    const detailLoading = detailQuery.isPending || detailQuery.isFetching
+    const canGenerateReport =
+      !!detail &&
+      !detail.report.empty_state.is_empty &&
+      !generateReportContext.isPending &&
+      !detailLoading
 
-    if (detailQuery.isPending && !detail) {
+    if (detailLoading && !detail) {
       return (
         <section className="space-y-6 pb-8">
           <Button type="button" variant="outline" onClick={handleBackToDirectory} className="w-fit">
@@ -529,7 +539,19 @@ export default function FacultyDirectoryScreen({
     }
 
     if (!detail) {
-      return renderDirectory()
+      return (
+        <section className="space-y-6 pb-8">
+          <Button type="button" variant="outline" onClick={handleBackToDirectory} className="w-fit">
+            <ArrowLeft className="mr-2 size-4" />
+            Back to Faculty Directory
+          </Button>
+          <AnalysisSurfaceState
+            title="We couldn’t load the faculty evaluation report"
+            description="The selected report data is unavailable."
+            tone="error"
+          />
+        </section>
+      )
     }
 
     const academicYearOptions: SelectFieldOption[] = detail.filter_options.academic_years.map(
@@ -727,7 +749,7 @@ export default function FacultyDirectoryScreen({
             <Button
               type="button"
               onClick={handleGenerateReport}
-              disabled={generateReportContext.isPending || detailQuery.isFetching}
+              disabled={!canGenerateReport}
               className="h-11 rounded-lg px-6"
             >
               {generateReportContext.isPending ? 'Generating...' : 'Generate Report'}

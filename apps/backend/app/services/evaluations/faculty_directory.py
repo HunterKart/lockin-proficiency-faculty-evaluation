@@ -309,6 +309,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
         faculty_user_id: int,
         payload: FacultyDirectoryGenerateReportContextRequest,
     ) -> FacultyDirectoryGenerateReportContextResponse:
+        evaluation_source = AnalysisResultEvaluatorSource(payload.evaluation_source)
         detail = await self.get_faculty_directory_detail(
             user=user,
             role_name=role_name,
@@ -317,9 +318,17 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             academic_year_id=payload.academic_year_id,
             semester_id=payload.semester_id,
             period_id=payload.period_id,
-            evaluation_source=payload.evaluation_source,
+            evaluation_source=evaluation_source,
             subject_id=payload.subject_id,
         )
+        if detail.report.empty_state.is_empty:
+            raise FacultyDirectoryAccessError(
+                code='FACULTY_DIRECTORY_REPORT_UNAVAILABLE',
+                message=(
+                    'No template-based report is available for the selected faculty filters yet.'
+                ),
+                status_code=409,
+            )
         token, _ = create_faculty_directory_report_context_token(
             requesting_user_id=user.id,
             university_id=user.university_id,
@@ -332,7 +341,7 @@ class FacultyDirectoryService(EvaluationAnalysisResultsService):
             ),
             semester=self._to_report_center_semester(detail.report.period.semester),
             period=self._to_report_center_period(detail.report.period.assessment_period),
-            evaluation_source=self._to_report_center_evaluation_source(payload.evaluation_source),
+            evaluation_source=self._to_report_center_evaluation_source(evaluation_source),
             subject=self._to_report_center_subject(
                 detail.report.selected_subject_id, detail.filter_options.subjects
             ),

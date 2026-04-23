@@ -287,6 +287,7 @@ async def rerun_analysis_run(
     run_service: EvaluationAnalysisRunService = Depends(get_analysis_run_service),  # noqa: B008
     result_service: EvaluationAnalysisResultsService = Depends(get_analysis_results_service),  # noqa: B008
     ingestion_service: EvaluationAnalysisIngestionService = Depends(get_analysis_ingestion_service),  # noqa: B008
+    alert_service: EvaluationAnalysisAlertService = Depends(get_analysis_alert_service),  # noqa: B008
 ) -> AnalysisRunActionResponse | Response:
     access_denied = await _ensure_analysis_admin_access(request=request, session=session, user=user)
     if access_denied is not None:
@@ -301,6 +302,7 @@ async def rerun_analysis_run(
             request_id=_request_id(request),
         )
 
+    previous_status = run.status
     try:
         await result_service.reset_materialized_results(run_id=run.id)
         await ingestion_service.reset_quantitative_intermediates(run_id=run.id)
@@ -344,6 +346,12 @@ async def rerun_analysis_run(
             message='The analysis run was reset but could not be queued for rerun.',
             request_id=_request_id(request),
         )
+    await alert_service.dispatch_run_alert(
+        run=run,
+        actor_user_id=user.id,
+        request_id=_request_id(request),
+        previous_status=previous_status,
+    )
 
     detail = await run_service.get_run_detail_for_university(
         run_id=run.id,

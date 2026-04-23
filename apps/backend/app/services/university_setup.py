@@ -3282,6 +3282,12 @@ class UniversitySetupService:
             taxonomy_mappings=payload.taxonomy_mappings,
             row_resolutions=payload.row_resolutions,
         )
+        duplicate_archive_id = await self._mark_historical_duplicate_archive_validation_error(
+            university_id=import_session.university_id,
+            metadata=metadata,
+            rows=rows,
+            validation=validation,
+        )
 
         await session_service.replace_rows(
             session_id=import_session.id,
@@ -3320,8 +3326,16 @@ class UniversitySetupService:
 
         if validation.error_count > 0 or validation.global_errors:
             import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
-            import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
-            import_session.last_error_message = 'Resolve all import errors before applying.'
+            import_session.last_error_code = (
+                'HISTORICAL_ARCHIVE_DUPLICATE'
+                if duplicate_archive_id is not None
+                else 'IMPORT_VALIDATION_FAILED'
+            )
+            import_session.last_error_message = (
+                'This historical evaluation file has already been imported.'
+                if duplicate_archive_id is not None
+                else 'Resolve all import errors before applying.'
+            )
             import_session.completed_at = ensure_timezone(now())
         else:
             import_session.status = UniversitySetupImportStatus.READY_FOR_APPLY
@@ -4500,6 +4514,7 @@ class UniversitySetupService:
                 global_errors = [*global_errors, exc.message]
                 internal_metadata = None
 
+            duplicate_archive_id: int | None = None
             if internal_metadata is None:
                 validation = _HistoricalEvaluationImportValidationResult(
                     rows=[],
@@ -4517,6 +4532,14 @@ class UniversitySetupService:
                     rows=rows,
                     global_errors=global_errors,
                     taxonomy_context=taxonomy_context,
+                )
+                duplicate_archive_id = (
+                    await self._mark_historical_duplicate_archive_validation_error(
+                        university_id=import_session.university_id,
+                        metadata=internal_metadata,
+                        rows=rows,
+                        validation=validation,
+                    )
                 )
 
             await session_service.replace_rows(
@@ -4543,8 +4566,16 @@ class UniversitySetupService:
                 import_session.metadata_json = metadata_json
             if validation.error_count > 0 or validation.global_errors:
                 import_session.status = UniversitySetupImportStatus.ANALYSIS_FAILED
-                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
-                import_session.last_error_message = 'Resolve all import errors before applying.'
+                import_session.last_error_code = (
+                    'HISTORICAL_ARCHIVE_DUPLICATE'
+                    if duplicate_archive_id is not None
+                    else 'IMPORT_VALIDATION_FAILED'
+                )
+                import_session.last_error_message = (
+                    'This historical evaluation file has already been imported.'
+                    if duplicate_archive_id is not None
+                    else 'Resolve all import errors before applying.'
+                )
                 import_session.completed_at = ensure_timezone(now())
                 await create_import_outcome_notification(
                     self._session,
@@ -4638,6 +4669,12 @@ class UniversitySetupService:
                     for item in ((import_session.metadata_json or {}).get('row_resolutions') or [])
                 ],
             )
+            duplicate_archive_id = await self._mark_historical_duplicate_archive_validation_error(
+                university_id=import_session.university_id,
+                metadata=metadata,
+                rows=rows,
+                validation=validation,
+            )
             await session_service.replace_rows(
                 session_id=import_session.id,
                 rows=[_historical_preview_to_import_row_record(row) for row in validation.rows],
@@ -4675,9 +4712,15 @@ class UniversitySetupService:
                 import_session.metadata_json = metadata_json
             if validation.error_count > 0 or validation.global_errors:
                 import_session.status = UniversitySetupImportStatus.APPLY_FAILED
-                import_session.last_error_code = 'IMPORT_VALIDATION_FAILED'
+                import_session.last_error_code = (
+                    'HISTORICAL_ARCHIVE_DUPLICATE'
+                    if duplicate_archive_id is not None
+                    else 'IMPORT_VALIDATION_FAILED'
+                )
                 import_session.last_error_message = (
-                    'Resolve all import errors before applying the file.'
+                    'This historical evaluation file has already been imported.'
+                    if duplicate_archive_id is not None
+                    else 'Resolve all import errors before applying the file.'
                 )
                 import_session.completed_at = ensure_timezone(now())
                 await create_import_outcome_notification(
@@ -4792,6 +4835,43 @@ class UniversitySetupService:
         return [
             _historical_import_row_from_payload(row.payload_json) for row in result.scalars().all()
         ]
+
+    async def _find_duplicate_historical_archive_id(
+        self,
+        *,
+        university_id: int,
+        metadata: _HistoricalEvaluationImportMetadata,
+        rows: list[_HistoricalEvaluationImportRow],
+    ) -> int | None:
+        archive_fingerprint = _historical_archive_fingerprint(metadata=metadata, rows=rows)
+        return await self._session.scalar(
+            select(HistoricalEvaluationArchive.id).where(
+                HistoricalEvaluationArchive.university_id == university_id,
+                HistoricalEvaluationArchive.archive_fingerprint == archive_fingerprint,
+            )
+        )
+
+    async def _mark_historical_duplicate_archive_validation_error(
+        self,
+        *,
+        university_id: int,
+        metadata: _HistoricalEvaluationImportMetadata,
+        rows: list[_HistoricalEvaluationImportRow],
+        validation: _HistoricalEvaluationImportValidationResult,
+    ) -> int | None:
+        duplicate_archive_id = await self._find_duplicate_historical_archive_id(
+            university_id=university_id,
+            metadata=metadata,
+            rows=rows,
+        )
+        if duplicate_archive_id is None:
+            return None
+
+        message = 'This historical evaluation file has already been imported.'
+        if message not in validation.global_errors:
+            validation.global_errors.append(message)
+            validation.error_count += 1
+        return duplicate_archive_id
 
     async def _apply_historical_import_rows(
         self,
@@ -7229,6 +7309,10 @@ class UniversitySetupService:
                     existing_major_department = major_departments_by_code.get(normalized_code)
                     if existing_major_department is not None:
                         status = 'warning'
+                        messages.append(
+                            f'Major department code "{row.entity_code}" already exists as '
+                            f'"{existing_major_department.name}".'
+                        )
                         duplicate_matches.append(
                             DepartmentsProgramsImportDuplicateMatch(
                                 row_number=row.row_number,
@@ -7243,17 +7327,21 @@ class UniversitySetupService:
             elif row.row_type == 'department':
                 if normalized_code is None:
                     messages.append('Department rows require a code.')
+                    status = 'error'
                 elif normalized_code in seen_department_codes:
                     messages.append('Duplicate department code found in this file.')
+                    status = 'error'
                 else:
                     seen_department_codes.add(normalized_code)
 
                 if not row.entity_name.strip():
                     messages.append('Department rows require a name.')
+                    status = 'error'
 
                 major_alias = _normalized_key(row.major_department_alias)
                 if major_alias is None:
                     messages.append('Department rows require a major_department_code.')
+                    status = 'error'
                 elif (
                     major_alias not in major_departments_by_code
                     and major_alias not in file_major_department_aliases
@@ -7261,12 +7349,15 @@ class UniversitySetupService:
                     messages.append(
                         f'Unknown major department code "{row.major_department_alias}".'
                     )
+                    status = 'error'
                 if normalized_code is not None and normalized_code in ambiguous_department_aliases:
                     messages.append(
                         f'Multiple existing departments already use the code "{row.entity_code}".'
                     )
+                    status = 'error'
                 if _normalized_key(row.department_alias) is not None:
                     messages.append('Department rows must leave department_code blank.')
+                    status = 'error'
 
                 warn_missing_head_columns = row.missing_optional_headers and not any(
                     _normalized_key(value) is not None
@@ -7287,6 +7378,7 @@ class UniversitySetupService:
                         'Department rows defining a head must include head_school_id, '
                         'head_first_name, and head_last_name.'
                     )
+                    status = 'error'
                 elif all(head_values_present.values()):
                     try:
                         normalized_head_school_id = self._normalize_import_head_school_id(
@@ -7295,6 +7387,7 @@ class UniversitySetupService:
                     except UniversitySetupServiceError as exc:
                         normalized_head_school_id = row.head_school_id or ''
                         messages.append(exc.message)
+                        status = 'error'
 
                     try:
                         normalized_head_first_name = self._normalize_import_head_name(
@@ -7304,6 +7397,7 @@ class UniversitySetupService:
                     except UniversitySetupServiceError as exc:
                         normalized_head_first_name = row.head_first_name or ''
                         messages.append(exc.message)
+                        status = 'error'
 
                     try:
                         normalized_head_last_name = self._normalize_import_head_name(
@@ -7313,6 +7407,7 @@ class UniversitySetupService:
                     except UniversitySetupServiceError as exc:
                         normalized_head_last_name = row.head_last_name or ''
                         messages.append(exc.message)
+                        status = 'error'
 
                     normalized_head_school_key = _normalized_key(normalized_head_school_id)
                     if normalized_head_school_key is not None:
@@ -7320,6 +7415,7 @@ class UniversitySetupService:
                             messages.append(
                                 'Duplicate department head School ID found in this file.'
                             )
+                            status = 'error'
                         else:
                             seen_head_school_ids.add(normalized_head_school_key)
                     if normalized_head_school_key is not None and not any(
@@ -7333,6 +7429,7 @@ class UniversitySetupService:
                         except ValueError as exc:
                             messages.append(str(exc))
                             derived_username = None
+                            status = 'error'
 
                         existing_head_user = existing_users_by_school_id.get(
                             normalized_head_school_key
@@ -7350,10 +7447,22 @@ class UniversitySetupService:
                             messages.append(
                                 'Head School ID derives a username that already exists.'
                             )
+                            status = 'error'
                         elif existing_head_user is not None:
                             status = 'warning'
                             existing_head_department = departments_by_head_user_id.get(
                                 existing_head_user.id
+                            )
+                            existing_head_name = (
+                                _full_name(
+                                    existing_head_user.first_name,
+                                    existing_head_user.last_name,
+                                )
+                                or existing_head_user.username
+                            )
+                            messages.append(
+                                f'Head School ID "{normalized_head_school_id}" already exists '
+                                f'as "{existing_head_name}".'
                             )
                             if existing_head_department is not None:
                                 messages.append(
@@ -7380,13 +7489,15 @@ class UniversitySetupService:
                                 )
                             )
 
-                if messages:
-                    status = 'error'
-                elif normalized_code is not None:
+                if status != 'error' and normalized_code is not None:
                     file_department_aliases.add(normalized_code)
                     existing_department = existing_departments_by_short_name.get(normalized_code)
                     if existing_department is not None:
                         status = 'warning'
+                        messages.append(
+                            f'Department code "{row.entity_code}" already exists as '
+                            f'"{existing_department.name}".'
+                        )
                         duplicate_matches.append(
                             DepartmentsProgramsImportDuplicateMatch(
                                 row_number=row.row_number,
@@ -7404,7 +7515,7 @@ class UniversitySetupService:
                             'Department head columns are optional. They were omitted from this '
                             'file, so head assignment will be skipped for this row.'
                         )
-                elif warn_missing_head_columns:
+                elif status != 'error' and warn_missing_head_columns:
                     status = 'warning'
                     messages.append(
                         'Department head columns are optional. They were omitted from this file, '
@@ -7454,6 +7565,10 @@ class UniversitySetupService:
                     existing_program = existing_programs_by_code.get(normalized_code)
                     if existing_program is not None:
                         status = 'warning'
+                        messages.append(
+                            f'Program code "{row.entity_code}" already exists as '
+                            f'"{existing_program.name}".'
+                        )
                         duplicate_matches.append(
                             DepartmentsProgramsImportDuplicateMatch(
                                 row_number=row.row_number,

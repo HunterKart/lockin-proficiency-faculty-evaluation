@@ -1,7 +1,7 @@
 import { createMemoryHistory } from '@tanstack/react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import { createAppRouter } from '@/routes/router'
@@ -103,6 +103,42 @@ describe('Department Head AI Suggestions view routing', () => {
     expect(
       await screen.findByRole('heading', { name: 'No saved AI suggestions yet', level: 3 }),
     ).toBeInTheDocument()
+  })
+
+  it('preserves generate-mode route state while normalizing the dashboard search', async () => {
+    mockDepartmentHeadSession()
+
+    const { router } = setupRouter(
+      '/department-head/dashboard?view=ai_suggestions&aiSuggestionsMode=generate',
+    )
+
+    await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 })
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({
+        view: 'ai_suggestions',
+        aiSuggestionsMode: 'generate',
+      })
+    })
+  })
+
+  it('preserves detail-mode and scope route state while normalizing the dashboard search', async () => {
+    mockDepartmentHeadSession()
+
+    const { router } = setupRouter(
+      '/department-head/dashboard?view=ai_suggestions&aiSuggestionsMode=detail&aiSuggestionId=9201&aiSuggestionsPage=2&aiSuggestionsStatus=archived&aiSuggestionsScope=faculty',
+    )
+
+    await screen.findByRole('heading', { name: 'AI Suggestions', level: 2 })
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({
+        view: 'ai_suggestions',
+        aiSuggestionsMode: 'detail',
+        aiSuggestionId: '9201',
+        aiSuggestionsPage: '2',
+        aiSuggestionsStatus: 'archived',
+        aiSuggestionsScope: 'faculty',
+      })
+    })
   })
 
   it('renders the reports center for the reports_center view', async () => {

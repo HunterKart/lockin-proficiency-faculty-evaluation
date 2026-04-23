@@ -40,6 +40,7 @@ import {
 const ANALYSIS_QUERY_KEY = ['evaluations', 'analysis'] as const
 const ANALYSIS_RESULTS_QUERY_KEY = [...ANALYSIS_QUERY_KEY, 'results'] as const
 const ANALYSIS_RUNS_QUERY_KEY = [...ANALYSIS_QUERY_KEY, 'runs'] as const
+const ACTIVE_ANALYSIS_RUN_POLL_INTERVAL_MS = 5_000
 
 type AnalysisRunListQueryParams = {
   page?: number
@@ -49,6 +50,10 @@ type AnalysisRunListQueryParams = {
   semester?: string
   assessmentPeriod?: string
   status?: AnalysisRunStatus
+}
+
+function isActiveAnalysisRunStatus(status: AnalysisRunStatus | null | undefined): boolean {
+  return status === 'pending' || status === 'in_progress'
 }
 
 type AnalysisResultQueryInput = {
@@ -182,31 +187,47 @@ export const analysisRunListQueryOptions = (params: AnalysisRunListQueryParams =
         status: params.status,
       }),
     placeholderData: keepPreviousData,
+    refetchInterval: (query) => {
+      const page = query.state.data
+      return page?.data.some((run) => isActiveAnalysisRunStatus(run.status))
+        ? ACTIVE_ANALYSIS_RUN_POLL_INTERVAL_MS
+        : false
+    },
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
   })
 
 export const analysisRunDetailQueryOptions = (runId: number) =>
   queryOptions({
     queryKey: [...ANALYSIS_RUNS_QUERY_KEY, 'detail', runId] as const,
     queryFn: () => getAnalysisRunDetail(runId),
+    refetchInterval: (query) =>
+      isActiveAnalysisRunStatus(query.state.data?.status)
+        ? ACTIVE_ANALYSIS_RUN_POLL_INTERVAL_MS
+        : false,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
   })
 
 export const facultyAnalysisSummaryQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'summary', params] as const,
     queryFn: () => getFacultyAnalysisSummary(toAnalysisResultParams(params)),
+    retry: false,
   })
 
 export const facultyAnalysisDetailQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'detail', params] as const,
     queryFn: () => getFacultyAnalysisDetail(toAnalysisResultParams(params)),
+    retry: false,
   })
 
 export const facultyAnalysisRecordsQueryOptions = (params: AnalysisRecordsQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'records', params] as const,
     queryFn: () => getFacultyAnalysisRecords(toAnalysisRecordParams(params)),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const facultyAnalysisDashboardQueryOptions = (
@@ -219,25 +240,28 @@ export const facultyAnalysisDashboardQueryOptions = (
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'faculty', 'dashboard', params] as const,
     queryFn: () => getFacultyAnalysisDashboard(toAnalysisResultParams(params)),
     placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const departmentAnalysisSummaryQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'summary', params] as const,
     queryFn: () => getDepartmentAnalysisSummary(toAnalysisResultParams(params)),
+    retry: false,
   })
 
 export const departmentAnalysisDetailQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'detail', params] as const,
     queryFn: () => getDepartmentAnalysisDetail(toAnalysisResultParams(params)),
+    retry: false,
   })
 
 export const departmentAnalysisRecordsQueryOptions = (params: AnalysisRecordsQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'department', 'records', params] as const,
     queryFn: () => getDepartmentAnalysisRecords(toAnalysisRecordParams(params)),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const departmentAnalysisDashboardQueryOptions = (
@@ -255,25 +279,28 @@ export const departmentAnalysisDashboardQueryOptions = (
         scope: params.scope,
       }),
     placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const universityAnalysisSummaryQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'summary', params] as const,
     queryFn: () => getUniversityAnalysisSummary(toAnalysisResultParams(params)),
+    retry: false,
   })
 
 export const universityAnalysisDetailQueryOptions = (params: AnalysisResultQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'detail', params] as const,
     queryFn: () => getUniversityAnalysisDetail(toAnalysisResultParams(params)),
+    retry: false,
   })
 
 export const universityAnalysisRecordsQueryOptions = (params: AnalysisRecordsQueryInput = {}) =>
   queryOptions({
     queryKey: [...ANALYSIS_RESULTS_QUERY_KEY, 'university', 'records', params] as const,
     queryFn: () => getUniversityAnalysisRecords(toAnalysisRecordParams(params)),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const universityAnalysisDashboardQueryOptions = (
@@ -292,6 +319,7 @@ export const universityAnalysisDashboardQueryOptions = (
         department_id: params.departmentId,
       }),
     placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const facultyAnalysisOverviewQueryOptions = (params: FacultyOverviewQueryInput) =>
@@ -305,7 +333,7 @@ export const facultyAnalysisOverviewQueryOptions = (params: FacultyOverviewQuery
         semester: params.semester,
         assessment_period: params.assessmentPeriod,
       }),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const departmentAnalysisOverviewQueryOptions = (params: DepartmentOverviewQueryInput) =>
@@ -320,7 +348,7 @@ export const departmentAnalysisOverviewQueryOptions = (params: DepartmentOvervie
         assessment_period: params.assessmentPeriod,
         scope: params.scope,
       }),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const universityAnalysisOverviewQueryOptions = (params: UniversityOverviewQueryInput) =>
@@ -336,7 +364,7 @@ export const universityAnalysisOverviewQueryOptions = (params: UniversityOvervie
         scope: params.scope,
         department_id: params.departmentId,
       }),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const facultyAnalysisTemplateDetailQueryOptions = (
@@ -354,7 +382,7 @@ export const facultyAnalysisTemplateDetailQueryOptions = (
         evaluator_source: params.evaluatorSource,
         subject_id: params.subjectId,
       }),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const departmentAnalysisTemplateDetailQueryOptions = (
@@ -373,7 +401,7 @@ export const departmentAnalysisTemplateDetailQueryOptions = (
         evaluator_source: params.evaluatorSource,
         subject_id: params.subjectId,
       }),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export const universityAnalysisTemplateDetailQueryOptions = (
@@ -392,7 +420,7 @@ export const universityAnalysisTemplateDetailQueryOptions = (
         department_id: params.departmentId,
         evaluator_source: params.evaluatorSource,
       }),
-    placeholderData: keepPreviousData,
+    retry: false,
   })
 
 export function useEvaluationAnalysisRuns(params: AnalysisRunListQueryParams = {}) {

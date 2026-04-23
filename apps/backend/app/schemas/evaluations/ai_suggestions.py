@@ -55,18 +55,59 @@ class AISuggestionsSavedSuggestionRef(BaseModel):
     generated_at: datetime
 
 
+def _normalize_selector_field(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    return normalized or None
+
+
+def _validate_selector_fields(model: BaseModel) -> None:
+    model.school_year_label = _normalize_selector_field(getattr(model, 'school_year_label', None))
+    model.semester = _normalize_selector_field(getattr(model, 'semester', None))
+    model.assessment_period = _normalize_selector_field(getattr(model, 'assessment_period', None))
+
+    exact_selector_count = int(getattr(model, 'period_id', None) is not None) + int(
+        getattr(model, 'timeframe_id', None) is not None
+    )
+    has_rollup_filters = any(
+        getattr(model, field_name, None) is not None
+        for field_name in ('school_year_label', 'semester', 'assessment_period')
+    )
+
+    if exact_selector_count > 1:
+        raise ValueError('Exactly one of period_id or timeframe_id is required.')
+    if exact_selector_count == 1 and has_rollup_filters:
+        raise ValueError(
+            'Do not combine period_id/timeframe_id with school_year_label, '
+            'semester, or assessment_period.'
+        )
+    if exact_selector_count == 0 and model.school_year_label is None:
+        raise ValueError(
+            'Provide either one exact selector (period_id or timeframe_id) or school_year_label.'
+        )
+    if model.semester is not None and model.school_year_label is None:
+        raise ValueError('semester requires school_year_label.')
+    if model.assessment_period is not None and (
+        model.school_year_label is None or model.semester is None
+    ):
+        raise ValueError('assessment_period requires both school_year_label and semester.')
+
+
 class DepartmentHeadAISuggestionsGenerateRequest(BaseModel):
     scope: AISuggestionScopeMode
     period_id: int | None = Field(default=None, ge=1)
     timeframe_id: int | None = Field(default=None, ge=1)
+    school_year_label: str | None = None
+    semester: str | None = None
+    assessment_period: str | None = None
     faculty_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
     confirm_regenerate: bool = False
 
     @model_validator(mode='after')
     def validate_scope_fields(self) -> DepartmentHeadAISuggestionsGenerateRequest:
-        if (self.period_id is None) == (self.timeframe_id is None):
-            raise ValueError('Exactly one of period_id or timeframe_id is required.')
+        _validate_selector_fields(self)
         if self.scope == AISuggestionScopeMode.SELF and self.faculty_id is not None:
             raise ValueError('faculty_id is not allowed when scope is self.')
         if self.scope == AISuggestionScopeMode.FACULTY and self.faculty_id is None:
@@ -78,13 +119,15 @@ class DepartmentHeadAISuggestionsReadinessRequest(BaseModel):
     scope: AISuggestionScopeMode
     period_id: int | None = Field(default=None, ge=1)
     timeframe_id: int | None = Field(default=None, ge=1)
+    school_year_label: str | None = None
+    semester: str | None = None
+    assessment_period: str | None = None
     faculty_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
 
     @model_validator(mode='after')
     def validate_scope_fields(self) -> DepartmentHeadAISuggestionsReadinessRequest:
-        if (self.period_id is None) == (self.timeframe_id is None):
-            raise ValueError('Exactly one of period_id or timeframe_id is required.')
+        _validate_selector_fields(self)
         if self.scope == AISuggestionScopeMode.SELF and self.faculty_id is not None:
             raise ValueError('faculty_id is not allowed when scope is self.')
         if self.scope == AISuggestionScopeMode.FACULTY and self.faculty_id is None:
@@ -132,27 +175,31 @@ class DepartmentHeadAISuggestionFacultyOptionsResponse(BaseModel):
 class FacultyAISuggestionsGenerateRequest(BaseModel):
     period_id: int | None = Field(default=None, ge=1)
     timeframe_id: int | None = Field(default=None, ge=1)
+    school_year_label: str | None = None
+    semester: str | None = None
+    assessment_period: str | None = None
     subject_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
     confirm_regenerate: bool = False
 
     @model_validator(mode='after')
     def validate_timeframe_fields(self) -> FacultyAISuggestionsGenerateRequest:
-        if (self.period_id is None) == (self.timeframe_id is None):
-            raise ValueError('Exactly one of period_id or timeframe_id is required.')
+        _validate_selector_fields(self)
         return self
 
 
 class FacultyAISuggestionsReadinessRequest(BaseModel):
     period_id: int | None = Field(default=None, ge=1)
     timeframe_id: int | None = Field(default=None, ge=1)
+    school_year_label: str | None = None
+    semester: str | None = None
+    assessment_period: str | None = None
     subject_id: int | None = Field(default=None, ge=1)
     evaluator_source: AnalysisResultEvaluatorSource = AnalysisResultEvaluatorSource.COMBINED
 
     @model_validator(mode='after')
     def validate_timeframe_fields(self) -> FacultyAISuggestionsReadinessRequest:
-        if (self.period_id is None) == (self.timeframe_id is None):
-            raise ValueError('Exactly one of period_id or timeframe_id is required.')
+        _validate_selector_fields(self)
         return self
 
 

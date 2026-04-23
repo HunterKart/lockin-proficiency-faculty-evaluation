@@ -51,6 +51,7 @@ Guide ownership rule:
 - **Reports Center module spec:** `docs/evaluations/reports-center-module-spec.md`
 - **Faculty Directory module spec:** `docs/evaluations/faculty-directory-module-spec.md`
 - **AI Suggestions module spec:** `docs/evaluations/ai-suggestions-module-spec.md`
+- **Evaluation analytics remediation ledger:** `docs/evaluation-analytics-remediation.md`
 - **Geo reference data:** `docs/geo-reference.md`
 - **AI / ML notes (optional):** `docs/ai-ml.md`
 - **Database schema notes:** `docs/database-schema.md`

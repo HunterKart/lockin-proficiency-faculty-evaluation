@@ -41,6 +41,9 @@ export type DepartmentHeadAISuggestionsGeneratePayload = {
   scope: DepartmentHeadAISuggestionScopeMode
   period_id?: number
   timeframe_id?: number
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   faculty_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
   confirm_regenerate?: boolean
@@ -50,6 +53,9 @@ export type DepartmentHeadAISuggestionsReadinessParams = {
   scope: DepartmentHeadAISuggestionScopeMode
   period_id?: number
   timeframe_id?: number
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   faculty_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
@@ -83,6 +89,9 @@ export type FacultyAISuggestionsScopeMetadata = {
 export type FacultyAISuggestionsReadinessParams = {
   period_id?: number
   timeframe_id?: number
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   subject_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
 }
@@ -90,6 +99,9 @@ export type FacultyAISuggestionsReadinessParams = {
 export type FacultyAISuggestionsGeneratePayload = {
   period_id?: number
   timeframe_id?: number
+  school_year_label?: string
+  semester?: string
+  assessment_period?: string
   subject_id?: number
   evaluator_source?: AnalysisResultEvaluatorSource
   confirm_regenerate?: boolean

@@ -42,6 +42,7 @@ function createQueryResult<T>(data: T) {
   return {
     data,
     isPending: false,
+    isFetching: false,
     isError: false,
     error: null,
   }
@@ -149,6 +150,45 @@ describe('UniversityAdminEvaluationResultsDashboard', () => {
     expect(
       screen.getByRole('heading', { name: 'Department Performance Trends', level: 3 }),
     ).toBeInTheDocument()
+  })
+
+  it('uses canonical records filters for current labels and select-period options', async () => {
+    const user = userEvent.setup()
+
+    mockUseUniversityAnalysisRecords.mockReturnValue(
+      createQueryResult(
+        createUniversityRecordsResponse({
+          records: [createUniversityRecordsResponse().records[0]],
+          filters: {
+            school_year_labels: ['AY 2025-2026', 'AY 2024-2025'],
+            semesters: ['2nd Semester', '1st Semester'],
+            assessment_periods: ['final', 'midterm'],
+          },
+        }),
+      ),
+    )
+
+    renderWithQueryClient(<UniversityAdminEvaluationResultsDashboard />)
+
+    expect(screen.getByRole('combobox', { name: 'Academic Year' })).toHaveTextContent(
+      'AY 2025-2026',
+    )
+    expect(screen.getByRole('combobox', { name: 'Semester' })).toHaveTextContent('2nd Semester')
+    expect(screen.getByRole('combobox', { name: 'Period' })).not.toHaveTextContent(
+      'No Periods Available',
+    )
+
+    await user.click(screen.getByRole('radio', { name: 'Select Period' }))
+    await user.click(screen.getByRole('combobox', { name: 'Academic Year' }))
+    expect(screen.getByRole('option', { name: 'AY 2024-2025' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('combobox', { name: 'Semester' }))
+    expect(screen.getByRole('option', { name: '1st Semester' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('combobox', { name: 'Period' }))
+    expect(screen.getByRole('option', { name: 'Midterm' })).toBeInTheDocument()
   })
 
   it('uses the shared searchable department picker backed by live department names', async () => {

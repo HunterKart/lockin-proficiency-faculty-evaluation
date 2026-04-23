@@ -231,6 +231,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     totalPages: recordsQuery.data?.pagination?.total_pages ?? 0,
   }
   const paginatedRecords = records
+  const recordsLoading = recordsQuery.isPending || recordsQuery.isFetching
 
   const summaryQuery = useQuery({
     ...facultyAnalysisOverviewQueryOptions(selectedResultQuery ?? {}),
@@ -252,10 +253,17 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
     queryFn: fetchCurrentUserProfile,
     enabled: viewMode === 'report',
   })
+  const summaryLoading =
+    viewMode === 'summary' && (summaryQuery.isPending || summaryQuery.isFetching)
+  const reportLoading = viewMode === 'report' && (reportQuery.isPending || reportQuery.isFetching)
+  const profileLoading =
+    viewMode === 'report' && (profileQuery.isPending || profileQuery.isFetching)
+  const summaryResponse = summaryLoading ? null : (summaryQuery.data ?? null)
+  const reportResponse = reportLoading ? null : (reportQuery.data ?? null)
 
   const reportSubjectVisible = reportState.evaluatorSource !== 'dept_head'
   const reportEvaluationSourceOptions = useMemo<SelectFieldOption[]>(() => {
-    const availableSources = reportQuery.data?.evaluator_source.available ?? []
+    const availableSources = reportResponse?.evaluator_source.available ?? []
     return ANALYSIS_UI_EVALUATOR_SOURCE_OPTIONS.filter((option) => {
       if (option.value === 'students') {
         return availableSources.includes('student')
@@ -265,19 +273,18 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
       }
       return availableSources.includes('combined')
     })
-  }, [reportQuery.data?.evaluator_source.available])
+  }, [reportResponse?.evaluator_source.available])
   const subjectOptions = useMemo<SelectFieldOption[]>(() => {
-    const response = reportQuery.data
     return [
       { value: OVERALL_SUBJECT_VALUE, label: 'Overall' },
-      ...(response?.subject_options ?? []).map((subject) => ({
+      ...(reportQuery.data?.subject_options ?? []).map((subject) => ({
         value: String(subject.subject_id),
         label: subject.subject_code
           ? `${subject.subject_code} • ${subject.subject_name}`
           : subject.subject_name,
       })),
     ]
-  }, [reportQuery.data])
+  }, [reportQuery.data?.subject_options])
 
   useEffect(() => {
     if (!reportSubjectVisible && reportState.subjectValue !== OVERALL_SUBJECT_VALUE) {
@@ -305,7 +312,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }, [reportEvaluationSourceOptions, reportState.evaluatorSource, viewMode])
 
   useEffect(() => {
-    if (viewMode !== 'report') {
+    if (viewMode !== 'report' || reportLoading) {
       return
     }
 
@@ -316,7 +323,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
         subjectValue: OVERALL_SUBJECT_VALUE,
       }))
     }
-  }, [reportState.subjectValue, subjectOptions, viewMode])
+  }, [reportLoading, reportState.subjectValue, subjectOptions, viewMode])
 
   function openRecord(record: FacultyRecordItem): void {
     setSelectedPeriod(record.period)
@@ -354,8 +361,13 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }
 
   function handleGenerateReport(): void {
-    const activePeriod = reportQuery.data?.period ?? selectedPeriod ?? null
-    const activeScope = reportQuery.data?.scope ?? recordsQuery.data?.scope ?? null
+    const activeResponse = reportQuery.data ?? null
+    if (activeResponse?.empty_state.is_empty) {
+      return
+    }
+
+    const activePeriod = activeResponse?.period ?? selectedPeriod ?? null
+    const activeScope = activeResponse?.scope ?? recordsQuery.data?.scope ?? null
     if (!activePeriod || !activeScope) {
       return
     }
@@ -513,7 +525,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {recordsQuery.isPending ? (
+                {recordsLoading ? (
                   <PageTableMessageRow colSpan={7} pageSize={screen1State.pageSize}>
                     <AnalysisLoadingState label="Loading faculty evaluation result records." />
                   </PageTableMessageRow>
@@ -610,7 +622,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }
 
   function renderSummaryView(): JSX.Element {
-    const response = summaryQuery.data ?? null
+    const response = summaryResponse
     return (
       <div className="mx-auto max-w-[1440px] space-y-6 pb-8">
         <section className="space-y-4">
@@ -648,7 +660,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
           </div>
         </section>
 
-        {summaryQuery.isPending ? (
+        {summaryLoading ? (
           <AnalysisLoadingState label="Loading the faculty evaluation overview for the selected period." />
         ) : null}
 
@@ -741,16 +753,18 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
   }
 
   function renderReportView(): JSX.Element {
-    const response = reportQuery.data ?? null
+    const response = reportResponse
     const universityName = profileQuery.data?.university_name?.trim() || 'Loading university...'
     const termLine = response ? formatResultsOverviewTerm(response.period) : 'Loading period...'
     const reportSubjectOptions = reportSubjectVisible ? subjectOptions : []
     const departmentName =
       response?.scope.department_name ?? recordsQuery.data?.scope.department_name ?? undefined
+    const showReportLoading = reportLoading || profileLoading
     const canGenerateReport =
+      response != null &&
       selectedPeriod != null &&
-      !reportQuery.isPending &&
-      !profileQuery.isPending &&
+      !response.empty_state.is_empty &&
+      !showReportLoading &&
       reportQuery.error == null &&
       profileQuery.error == null
 
@@ -768,7 +782,7 @@ export default function FacultyEvaluationInsightsPage(): JSX.Element {
             action={<ResultsRespondentsMeta count={response?.summary.respondents_count ?? 0} />}
           />
 
-          {reportQuery.isPending || profileQuery.isPending ? (
+          {showReportLoading ? (
             <div className="mt-8">
               <AnalysisLoadingState label="Loading the template-based faculty evaluation report." />
             </div>

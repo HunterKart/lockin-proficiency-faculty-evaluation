@@ -131,8 +131,30 @@ async def test_rollout_normal_path_completes_without_alert_side_effects(
         )
         or 0
     )
-    assert notification_count == 0
-    assert queued_emails == []
+    assert notification_count == 4
+    notification_action_types = set(
+        (
+            await db_session.execute(
+                select(Notification.action_type).where(
+                    Notification.recipient_id == admin_context.user.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert notification_action_types == {
+        analysis_alerts_module.ANALYSIS_RUN_QUEUED_NOTIFICATION,
+        analysis_alerts_module.ANALYSIS_RUN_STARTED_NOTIFICATION,
+        analysis_alerts_module.ANALYSIS_RUN_COMPLETED_NOTIFICATION,
+        analysis_alerts_module.ANALYSIS_RESULTS_AVAILABLE_NOTIFICATION,
+    }
+    assert len(queued_emails) == 1
+    assert queued_emails[0]['kwargs']['recipient'] == admin_context.user.email
+    assert (
+        queued_emails[0]['kwargs']['flow']
+        == 'evaluation.analysis.alert.evaluation_analysis_results_available'
+    )
 
 
 @pytest.mark.asyncio
@@ -221,8 +243,12 @@ async def test_rollout_failure_path_records_failed_alert_side_effects(
         .scalars()
         .all()
     )
-    assert len(notification_rows) == 1
-    assert notification_rows[0].action_type == 'EVALUATION_ANALYSIS_RUN_FAILED'
+    assert len(notification_rows) == 3
+    assert {row.action_type for row in notification_rows} == {
+        analysis_alerts_module.ANALYSIS_RUN_QUEUED_NOTIFICATION,
+        analysis_alerts_module.ANALYSIS_RUN_STARTED_NOTIFICATION,
+        analysis_alerts_module.ANALYSIS_RUN_FAILED_NOTIFICATION,
+    }
     assert len(queued_emails) == 1
 
 

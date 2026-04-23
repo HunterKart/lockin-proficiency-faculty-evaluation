@@ -15,6 +15,7 @@ vi.mock('sonner', () => ({
   toast: {
     success: vi.fn(),
     error: vi.fn(),
+    info: vi.fn(),
   },
 }))
 
@@ -88,7 +89,7 @@ describe('useUserNotificationToasts', () => {
         ],
         includeReadiness: true,
       })
-      expect(acknowledgeNotification).toHaveBeenCalledWith(101)
+      expect(acknowledgeNotification).not.toHaveBeenCalled()
     })
   })
 
@@ -111,7 +112,8 @@ describe('useUserNotificationToasts', () => {
     unmount()
     renderWithQueryClient(<HookHarness response={response} />)
 
-    await waitFor(() => expect(acknowledgeNotification).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(resolveUniversitySetupImportSourceQueryKeys).toHaveBeenCalled())
+    expect(acknowledgeNotification).not.toHaveBeenCalled()
     expect(toast.success).toHaveBeenCalledTimes(1)
   })
 })

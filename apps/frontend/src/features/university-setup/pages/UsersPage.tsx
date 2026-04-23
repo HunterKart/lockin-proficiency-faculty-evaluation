@@ -83,8 +83,13 @@ import { UniversitySetupTemplateDownloadCard } from '@/features/university-setup
 import {
   isUniversitySetupImportDiscardable,
   isUniversitySetupImportPending,
+  isUniversitySetupImportTerminal,
   shouldShowUniversitySetupImportReviewSurface,
 } from '@/features/university-setup/components/university-setup-import-status'
+import {
+  formatUniversitySetupImportRowNotes,
+  getUniversitySetupImportRowStatusClassName,
+} from '@/features/university-setup/components/import-row-presentation'
 import { useUniversitySetupImportCompletionRefresh } from '@/features/university-setup/hooks/use-university-setup-import-completion-refresh'
 import { useUniversitySetupImportGuard } from '@/features/university-setup/hooks/use-university-setup-import-guard'
 import { UNIVERSITY_SETUP_STABLE_QUERY_OPTIONS } from '@/features/university-setup/query-defaults'
@@ -401,6 +406,11 @@ export default function UsersPage(): JSX.Element {
     sourceQueryKey: QUERY_KEY,
     sessionQueryKeyPrefix: [...QUERY_KEY, 'import', 'session'],
     getSession: getUniversitySetupUsersImportSession,
+    onTerminalStatus: (session) => {
+      if (isUniversitySetupImportTerminal(session.status)) {
+        setImportState(emptyImportState())
+      }
+    },
     onSettled: () => setBackgroundImportSessionId(null),
   })
 
@@ -760,13 +770,9 @@ export default function UsersPage(): JSX.Element {
   }
 
   async function openImportDialog(): Promise<void> {
-    if (importState.file != null || importState.sessionId != null) {
-      setImportState((current) => ({ ...current, open: true }))
-      return
-    }
     try {
       const activeSession = await getActiveUniversitySetupUsersImportSession()
-      if (activeSession != null) {
+      if (activeSession != null && !isUniversitySetupImportTerminal(activeSession.status)) {
         queryClient.setQueryData(
           [...QUERY_KEY, 'import', 'session', activeSession.sessionId],
           activeSession,
@@ -782,7 +788,11 @@ export default function UsersPage(): JSX.Element {
     } catch (error) {
       toast.error(resolveApiErrorMessage(error, 'Unable to restore the latest import draft.'))
     }
-    setImportState((current) => ({ ...current, open: true }))
+    if (importState.sessionId == null && importState.file != null) {
+      setImportState((current) => ({ ...current, open: true }))
+      return
+    }
+    setImportState({ ...emptyImportState(), open: true })
   }
 
   function handleImportDropzoneKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
@@ -1517,22 +1527,20 @@ export default function UsersPage(): JSX.Element {
                                       </div>
                                     </TableCell>
                                     <TableCell>
-                                      <Badge
-                                        variant={
-                                          row.status === 'error'
-                                            ? 'destructive'
-                                            : row.status === 'warning'
-                                              ? 'secondary'
-                                              : 'outline'
-                                        }
+                                      <span
+                                        className={cn(
+                                          'inline-flex rounded-full border px-2.5 py-0.5 text-xs font-medium capitalize',
+                                          getUniversitySetupImportRowStatusClassName(row.status),
+                                        )}
                                       >
                                         {row.status}
-                                      </Badge>
+                                      </span>
                                     </TableCell>
                                     <TableCell className="text-sm text-muted-foreground">
-                                      {row.messages.length
-                                        ? row.messages.join(' ')
-                                        : 'Ready to import.'}
+                                      {formatUniversitySetupImportRowNotes(
+                                        row.status,
+                                        row.messages,
+                                      )}
                                     </TableCell>
                                   </TableRow>
                                 ))

@@ -3,12 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import DepartmentHeadEvaluationInsightsPage from '@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'
 import FacultyEvaluationInsightsPage from '@/features/evaluations/faculty/FacultyEvaluationInsightsPage'
 import UniversityAdminEvaluationInsightsPage from '@/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage'
 import { server } from '@/test/msw/server'
 
 import {
   API_BASE_URL,
+  createDepartmentOverviewResponse,
   createDepartmentTemplateDetailResponse,
   createFacultyOverviewResponse,
   createUniversityOverviewResponse,
@@ -212,6 +214,70 @@ describe('evaluation results records and overview flow', () => {
     })
   })
 
+  it('clears stale department-head summary content while scope changes refetch the overview', async () => {
+    let releaseSelfOverview: (() => void) | null = null
+
+    installAnalysisResultsHandlers()
+    server.use(
+      http.get(
+        `${API_BASE_URL}/api/v1/evaluations/analysis/results/department/overview`,
+        async ({ request }) => {
+          const search = new URL(request.url).searchParams
+
+          if (search.get('scope') === 'self') {
+            await new Promise<void>((resolve) => {
+              releaseSelfOverview = resolve
+            })
+            return HttpResponse.json(
+              createDepartmentOverviewResponse({
+                self_available: true,
+                collections: {
+                  ...createDepartmentOverviewResponse().collections,
+                  comparison_chart: {
+                    title: 'Your Score vs Department Average',
+                    items: [
+                      { label: 'You', overall_score: 0.836, highlighted: true },
+                      { label: 'Department Average', overall_score: 0.804, highlighted: false },
+                    ],
+                    is_single_member_scope: false,
+                  },
+                },
+              }),
+            )
+          }
+
+          return HttpResponse.json(createDepartmentOverviewResponse())
+        },
+      ),
+    )
+
+    const user = userEvent.setup()
+    renderWithQueryClient(<DepartmentHeadEvaluationInsightsPage />)
+
+    await user.click((await screen.findAllByRole('button', { name: /View details for/i }))[0])
+
+    expect(
+      await screen.findByRole('heading', { name: 'Department vs University Average', level: 3 }),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('radio', { name: 'Self' }))
+
+    expect(
+      await screen.findByText(
+        'Loading the department-head evaluation overview for the selected period.',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: 'Department vs University Average', level: 3 }),
+    ).not.toBeInTheDocument()
+
+    releaseSelfOverview?.()
+
+    expect(
+      await screen.findByRole('heading', { name: 'Your Score vs Department Average', level: 3 }),
+    ).toBeInTheDocument()
+  })
+
   it('lets university admins enter screen 3 without a selected department and load the report from the screen 3 filter', async () => {
     const templateDetailRequests: string[] = []
 
@@ -230,6 +296,7 @@ describe('evaluation results records and overview flow', () => {
           if (searchParams.get('scope') === 'department') {
             return HttpResponse.json(
               createUniversityTemplateDetailResponse({
+                evaluator_source: createDepartmentTemplateDetailResponse().evaluator_source,
                 summary: {
                   ...createDepartmentTemplateDetailResponse().summary,
                 },
