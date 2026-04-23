@@ -1,7 +1,6 @@
 import type { RouterHistory } from '@tanstack/history'
 import type { QueryClient } from '@tanstack/react-query'
 import { redirect, Route, Router, createRootRouteWithContext, Outlet } from '@tanstack/react-router'
-import { lazy } from 'react'
 
 import AppShell from '@/App'
 import { sessionQueryOptions, type SessionResponse, UnauthorizedError } from '@/api/auth'
@@ -18,29 +17,30 @@ import {
   type DashboardSearch,
   validateDashboardSearch,
 } from '@/routes/dashboard-search'
+import { lazyRoute } from '@/routes/lazy-route'
 import { ROLE_ROUTE_SEGMENTS } from '@/routes/role-route-map'
 import { allowedViewsForRole } from '@/routes/role-menu'
 
-const AboutRoute = lazy(() => import('./public/about'))
-const ContactRoute = lazy(() => import('./public/contact'))
-const ForgotPasswordRoute = lazy(() => import('./public/forgot-password'))
-const LoginRoute = lazy(() => import('./public/login'))
-const PublicHomeRoute = lazy(() => import('./public/home'))
-const ResetPasswordRoute = lazy(() => import('./public/reset-password'))
-const RegisterUniversityRoute = lazy(() => import('./public/signup/register-university'))
-const UniversityActivationRoute = lazy(() => import('./public/signup/university-activation'))
-const UniversityAdminActivationRoute = lazy(
+const AboutRoute = lazyRoute(() => import('./public/about'))
+const ContactRoute = lazyRoute(() => import('./public/contact'))
+const ForgotPasswordRoute = lazyRoute(() => import('./public/forgot-password'))
+const LoginRoute = lazyRoute(() => import('./public/login'))
+const PublicHomeRoute = lazyRoute(() => import('./public/home'))
+const ResetPasswordRoute = lazyRoute(() => import('./public/reset-password'))
+const RegisterUniversityRoute = lazyRoute(() => import('./public/signup/register-university'))
+const UniversityActivationRoute = lazyRoute(() => import('./public/signup/university-activation'))
+const UniversityAdminActivationRoute = lazyRoute(
   () => import('./public/signup/university-admin-activation'),
 )
-const SignUpRoute = lazy(() => import('./public/signup'))
-const VerifyInvitationRoute = lazy(() => import('./public/signup/verify-invitation'))
-const SignupAccountDetailsRoute = lazy(() => import('./public/signup/account-details'))
-const SignupSetPasswordRoute = lazy(() => import('./public/signup/set-password'))
-const SignupEmailVerificationRoute = lazy(() => import('./public/signup/email-verification'))
-const SignupSuccessRoute = lazy(() => import('./public/signup/success'))
-const UniversityMissingRoute = lazy(() => import('./public/signup/university-missing'))
-const UniversityRegisterRoute = lazy(() => import('./public/signup/university-register'))
-const DashboardLayout = lazy(() => import('./app/dashboard-layout'))
+const SignUpRoute = lazyRoute(() => import('./public/signup'))
+const VerifyInvitationRoute = lazyRoute(() => import('./public/signup/verify-invitation'))
+const SignupAccountDetailsRoute = lazyRoute(() => import('./public/signup/account-details'))
+const SignupSetPasswordRoute = lazyRoute(() => import('./public/signup/set-password'))
+const SignupEmailVerificationRoute = lazyRoute(() => import('./public/signup/email-verification'))
+const SignupSuccessRoute = lazyRoute(() => import('./public/signup/success'))
+const UniversityMissingRoute = lazyRoute(() => import('./public/signup/university-missing'))
+const UniversityRegisterRoute = lazyRoute(() => import('./public/signup/university-register'))
+const DashboardLayout = lazyRoute(() => import('./app/dashboard-layout'))
 
 export type RouterContext = {
   queryClient: QueryClient | null

@@ -1,20 +1,21 @@
-import { Suspense, lazy, type JSX } from 'react'
+import { Suspense, type JSX } from 'react'
 
 import type { RoleName } from '@/api/auth'
 import { PageSectionIntro } from '@/components/common/PageSectionIntro'
+import { lazyRoute } from '@/routes/lazy-route'
 
-const AssignmentPage = lazy(() => import('@/features/evaluations/admin/AssignmentPage'))
-const AnalysisRunManagementPage = lazy(
+const AssignmentPage = lazyRoute(() => import('@/features/evaluations/admin/AssignmentPage'))
+const AnalysisRunManagementPage = lazyRoute(
   () => import('@/features/evaluations/admin/AnalysisRunManagementPage'),
 )
-const TemplatesPage = lazy(() => import('@/features/evaluations/admin/TemplatesPage'))
-const DepartmentHeadDashboard = lazy(
+const TemplatesPage = lazyRoute(() => import('@/features/evaluations/admin/TemplatesPage'))
+const DepartmentHeadDashboard = lazyRoute(
   () => import('@/features/evaluations/department-head/DepartmentHeadDashboard'),
 )
-const DepartmentHeadEvaluationHistory = lazy(
+const DepartmentHeadEvaluationHistory = lazyRoute(
   () => import('@/features/evaluations/department-head/EvaluationHistory'),
 )
-const StudentEvaluationHistory = lazy(
+const StudentEvaluationHistory = lazyRoute(
   () => import('@/features/evaluations/student/EvaluationHistory'),
 )
 

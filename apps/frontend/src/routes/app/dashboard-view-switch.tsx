@@ -1,4 +1,4 @@
-import { Suspense, lazy, type JSX } from 'react'
+import { Suspense, type JSX } from 'react'
 import { useRouterState } from '@tanstack/react-router'
 
 import type { RoleName } from '@/api/auth'
@@ -11,51 +11,56 @@ import {
 } from '@/features/evaluations'
 import StudentDashboard from '@/features/evaluations/student/StudentDashboard'
 import { getDashboardView } from '@/routes/dashboard-search'
+import { lazyRoute } from '@/routes/lazy-route'
 
-const ManageProfile = lazy(() => import('@/features/profile/ManageProfile'))
-const ContactView = lazy(() => import('@/features/shell/ContactView'))
-const DepartmentHeadEvaluationResultsDashboard = lazy(
+const ManageProfile = lazyRoute(() => import('@/features/profile/ManageProfile'))
+const ContactView = lazyRoute(() => import('@/features/shell/ContactView'))
+const DepartmentHeadEvaluationResultsDashboard = lazyRoute(
   () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationResultsDashboard'),
 )
-const DepartmentHeadAISuggestionsPage = lazy(
+const DepartmentHeadAISuggestionsPage = lazyRoute(
   () => import('@/features/evaluations/department-head/DepartmentHeadAISuggestionsPage'),
 )
-const DepartmentHeadEvaluationInsightsPage = lazy(
+const DepartmentHeadEvaluationInsightsPage = lazyRoute(
   () => import('@/features/evaluations/department-head/DepartmentHeadEvaluationInsightsPage'),
 )
-const DepartmentHeadFacultyDirectoryPage = lazy(
+const DepartmentHeadFacultyDirectoryPage = lazyRoute(
   () => import('@/features/evaluations/department-head/DepartmentHeadFacultyDirectoryPage'),
 )
-const FacultyEvaluationResultsDashboard = lazy(
+const FacultyEvaluationResultsDashboard = lazyRoute(
   () => import('@/features/evaluations/faculty/FacultyEvaluationResultsDashboard'),
 )
-const FacultyEvaluationInsightsPage = lazy(
+const FacultyEvaluationInsightsPage = lazyRoute(
   () => import('@/features/evaluations/faculty/FacultyEvaluationInsightsPage'),
 )
-const FacultyAISuggestionsPage = lazy(
+const FacultyAISuggestionsPage = lazyRoute(
   () => import('@/features/evaluations/faculty/FacultyAISuggestionsPage'),
 )
-const UniversityAdminEvaluationResultsDashboard = lazy(
+const UniversityAdminEvaluationResultsDashboard = lazyRoute(
   () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationResultsDashboard'),
 )
-const UniversityAdminEvaluationInsightsPage = lazy(
+const UniversityAdminEvaluationInsightsPage = lazyRoute(
   () => import('@/features/evaluations/university-admin/UniversityAdminEvaluationInsightsPage'),
 )
-const UniversityAdminReportCenterPage = lazy(
+const UniversityAdminReportCenterPage = lazyRoute(
   () => import('@/features/evaluations/university-admin/UniversityAdminReportCenterPage'),
 )
-const FacultyDirectoryPage = lazy(
+const FacultyDirectoryPage = lazyRoute(
   () => import('@/features/evaluations/shared/FacultyDirectoryPage'),
 )
-const RequestsWorkbench = lazy(
+const RequestsWorkbench = lazyRoute(
   () => import('@/features/super-admin/registration/requests-workbench'),
 )
-const SuperAdminDashboard = lazy(() => import('@/features/super-admin/SuperAdminDashboard'))
-const UniversityDirectoryPage = lazy(() => import('@/features/super-admin/UniversityDirectoryPage'))
-const RegistrationManagementView = lazy(
+const SuperAdminDashboard = lazyRoute(() => import('@/features/super-admin/SuperAdminDashboard'))
+const UniversityDirectoryPage = lazyRoute(
+  () => import('@/features/super-admin/UniversityDirectoryPage'),
+)
+const RegistrationManagementView = lazyRoute(
   () => import('@/features/university-admin/registration/access-codes/RegistrationManagementView'),
 )
-const UniversitySetupView = lazy(() => import('@/features/university-setup/UniversitySetupView'))
+const UniversitySetupView = lazyRoute(
+  () => import('@/features/university-setup/UniversitySetupView'),
+)
 
 type DashboardViewSwitchProps = {
   role: RoleName
